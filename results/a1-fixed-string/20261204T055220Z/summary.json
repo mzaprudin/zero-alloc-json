@@ -1,0 +1,612 @@
+{
+  "scope": "A1 / F1-F3; valid full-capacity ASCII fixed strings",
+  "parameters": {
+    "warmupCount": 5,
+    "iterationCount": 15,
+    "iterationTimeMs": 500,
+    "launchCount": 1,
+    "cpuAffinity": [
+      12
+    ]
+  },
+  "beforeRevision": "9b26b181494a96457ed9e137edcdf7bf91a7e3eb",
+  "afterBaseRevision": "9b26b181494a96457ed9e137edcdf7bf91a7e3eb",
+  "afterStatus": " M src/ZeroAlloc.Json/Infrastructure/Serialization/FixedStringHelpers.cs\n M src/ZeroAlloc.Json/Infrastructure/Serialization/IFixedString.cs\n M src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulator.cs\n?? benchmarks/ZeroAlloc.Json.Benchmarks/FixedStringBenchmarks.cs\n?? tests/ZeroAlloc.Json.Tests/FixedStringRefSafetyTests.cs\n?? tests/ZeroAlloc.Json.Tests/FixedStringSafetyTests.cs\n",
+  "harnessSha256": "35417a45186ac0952554f82c5656a526d3b35d426151a35790fed6d9c202d6a1",
+  "cases": [
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString128>.PopulateContiguous",
+      "type": "FixedStringBenchmarks<FixedString128>",
+      "method": "PopulateContiguous",
+      "capacityBytes": 128,
+      "before": {
+        "meanNs": 81.56085235173256,
+        "errorNs": 1.0648680855801873,
+        "ciLowerNs": 80.49598426615238,
+        "ciUpperNs": 82.62572043731275,
+        "standardDeviationNs": 0.9439778215900776,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 85.27991508922307,
+        "errorNs": 1.107081043816989,
+        "ciLowerNs": 84.17283404540608,
+        "ciUpperNs": 86.38699613304006,
+        "standardDeviationNs": 0.981398509559647,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 3.7190627374905034,
+      "deltaPercent": 4.559862520136471,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString128>.PopulateSegmented",
+      "type": "FixedStringBenchmarks<FixedString128>",
+      "method": "PopulateSegmented",
+      "capacityBytes": 128,
+      "before": {
+        "meanNs": 144.15011855951437,
+        "errorNs": 0.9609155187852455,
+        "ciLowerNs": 143.18920304072913,
+        "ciUpperNs": 145.1110340782996,
+        "standardDeviationNs": 0.851826578745457,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 146.71003875199267,
+        "errorNs": 1.4309421720683952,
+        "ciLowerNs": 145.27909657992427,
+        "ciUpperNs": 148.14098092406107,
+        "standardDeviationNs": 1.2684929642478058,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 2.5599201924783017,
+      "deltaPercent": 1.7758710281056134,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString128>.Serialize",
+      "type": "FixedStringBenchmarks<FixedString128>",
+      "method": "Serialize",
+      "capacityBytes": 128,
+      "before": {
+        "meanNs": 54.2795239510562,
+        "errorNs": 0.3085593529602862,
+        "ciLowerNs": 53.97096459809591,
+        "ciUpperNs": 54.588083304016486,
+        "standardDeviationNs": 0.24090284667472064,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 55.812839955673255,
+        "errorNs": 0.3032802027721744,
+        "ciLowerNs": 55.50955975290108,
+        "ciUpperNs": 56.116120158445426,
+        "standardDeviationNs": 0.25325270500557395,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 1.5333160046170562,
+      "deltaPercent": 2.824851607025236,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString128>.SetAndHash",
+      "type": "FixedStringBenchmarks<FixedString128>",
+      "method": "SetAndHash",
+      "capacityBytes": 128,
+      "before": {
+        "meanNs": 118.84468986270892,
+        "errorNs": 1.7996698532925606,
+        "ciLowerNs": 117.04502000941636,
+        "ciUpperNs": 120.64435971600147,
+        "standardDeviationNs": 1.5028058353208866,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 118.55934908035442,
+        "errorNs": 1.2221938480173646,
+        "ciLowerNs": 117.33715523233705,
+        "ciUpperNs": 119.78154292837179,
+        "standardDeviationNs": 1.0205872167794772,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -0.28534078235449556,
+      "deltaPercent": -0.24009552524738575,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString16>.PopulateContiguous",
+      "type": "FixedStringBenchmarks<FixedString16>",
+      "method": "PopulateContiguous",
+      "capacityBytes": 16,
+      "before": {
+        "meanNs": 72.43737755065678,
+        "errorNs": 0.9081311423433264,
+        "ciLowerNs": 71.52924640831345,
+        "ciUpperNs": 73.3455086930001,
+        "standardDeviationNs": 0.7583306335066535,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 72.95462100392984,
+        "errorNs": 1.0710469425979476,
+        "ciLowerNs": 71.8835740613319,
+        "ciUpperNs": 74.02566794652779,
+        "standardDeviationNs": 0.8943727052459172,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 0.5172434532730676,
+      "deltaPercent": 0.7140560174356825,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString16>.PopulateSegmented",
+      "type": "FixedStringBenchmarks<FixedString16>",
+      "method": "PopulateSegmented",
+      "capacityBytes": 16,
+      "before": {
+        "meanNs": 125.05591715645174,
+        "errorNs": 0.9076495981821447,
+        "ciLowerNs": 124.1482675582696,
+        "ciUpperNs": 125.96356675463389,
+        "standardDeviationNs": 0.7579285223227247,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 126.69571314126031,
+        "errorNs": 0.5943661819567245,
+        "ciLowerNs": 126.10134695930358,
+        "ciUpperNs": 127.29007932321704,
+        "standardDeviationNs": 0.5268901390397343,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 1.639795984808572,
+      "deltaPercent": 1.3112502167787143,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString16>.Serialize",
+      "type": "FixedStringBenchmarks<FixedString16>",
+      "method": "Serialize",
+      "capacityBytes": 16,
+      "before": {
+        "meanNs": 49.05793380365463,
+        "errorNs": 0.3320605761660096,
+        "ciLowerNs": 48.72587322748862,
+        "ciUpperNs": 49.389994379820635,
+        "standardDeviationNs": 0.29436305169607,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 46.336411667178325,
+        "errorNs": 0.0821016788380603,
+        "ciLowerNs": 46.25430998834027,
+        "ciUpperNs": 46.41851334601638,
+        "standardDeviationNs": 0.06855862025012252,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -2.7215221364763025,
+      "deltaPercent": -5.54756779478055,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString16>.SetAndHash",
+      "type": "FixedStringBenchmarks<FixedString16>",
+      "method": "SetAndHash",
+      "capacityBytes": 16,
+      "before": {
+        "meanNs": 14.871727438126825,
+        "errorNs": 0.08890966937994234,
+        "ciLowerNs": 14.782817768746883,
+        "ciUpperNs": 14.960637107506768,
+        "standardDeviationNs": 0.07881610610373763,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 15.161980048131227,
+        "errorNs": 0.3449087031358946,
+        "ciLowerNs": 14.817071344995332,
+        "ciUpperNs": 15.506888751267121,
+        "standardDeviationNs": 0.3226278150580183,
+        "retainedSamples": 15,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 0.2902526100044014,
+      "deltaPercent": 1.951707434203498,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString32>.PopulateContiguous",
+      "type": "FixedStringBenchmarks<FixedString32>",
+      "method": "PopulateContiguous",
+      "capacityBytes": 32,
+      "before": {
+        "meanNs": 75.42596056278335,
+        "errorNs": 0.5379596072698777,
+        "ciLowerNs": 74.88800095551346,
+        "ciUpperNs": 75.96392017005323,
+        "standardDeviationNs": 0.47688717978376544,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 74.72845936781685,
+        "errorNs": 0.4474873816632784,
+        "ciLowerNs": 74.28097198615357,
+        "ciUpperNs": 75.17594674948013,
+        "standardDeviationNs": 0.3966859082844962,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -0.6975011949664918,
+      "deltaPercent": -0.9247495023757768,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString32>.PopulateSegmented",
+      "type": "FixedStringBenchmarks<FixedString32>",
+      "method": "PopulateSegmented",
+      "capacityBytes": 32,
+      "before": {
+        "meanNs": 135.55079225419743,
+        "errorNs": 0.35442300680365757,
+        "ciLowerNs": 135.19636924739376,
+        "ciUpperNs": 135.9052152610011,
+        "standardDeviationNs": 0.2767101708208605,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 136.22394415206892,
+        "errorNs": 0.7742719070648945,
+        "ciLowerNs": 135.44967224500402,
+        "ciUpperNs": 136.99821605913382,
+        "standardDeviationNs": 0.6863718784015298,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 0.6731518978714917,
+      "deltaPercent": 0.49660491589686995,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString32>.Serialize",
+      "type": "FixedStringBenchmarks<FixedString32>",
+      "method": "Serialize",
+      "capacityBytes": 32,
+      "before": {
+        "meanNs": 47.940876436391264,
+        "errorNs": 0.3246777478082727,
+        "ciLowerNs": 47.61619868858299,
+        "ciUpperNs": 48.26555418419954,
+        "standardDeviationNs": 0.2878183666550935,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 46.87985869414165,
+        "errorNs": 0.20287290654159268,
+        "ciLowerNs": 46.67698578760006,
+        "ciUpperNs": 47.082731600683246,
+        "standardDeviationNs": 0.15838982105116903,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -1.0610177422496108,
+      "deltaPercent": -2.2131796936532555,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString32>.SetAndHash",
+      "type": "FixedStringBenchmarks<FixedString32>",
+      "method": "SetAndHash",
+      "capacityBytes": 32,
+      "before": {
+        "meanNs": 23.540562815907453,
+        "errorNs": 0.2335447447648544,
+        "ciLowerNs": 23.3070180711426,
+        "ciUpperNs": 23.774107560672306,
+        "standardDeviationNs": 0.19502043922057907,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 25.603007736169058,
+        "errorNs": 0.2506862140195829,
+        "ciLowerNs": 25.352321522149474,
+        "ciUpperNs": 25.853693950188642,
+        "standardDeviationNs": 0.22222679918511853,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 2.062444920261605,
+      "deltaPercent": 8.761238787663617,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString64>.PopulateContiguous",
+      "type": "FixedStringBenchmarks<FixedString64>",
+      "method": "PopulateContiguous",
+      "capacityBytes": 64,
+      "before": {
+        "meanNs": 77.57742877010178,
+        "errorNs": 1.2437790896784626,
+        "ciLowerNs": 76.3336496804233,
+        "ciUpperNs": 78.82120785978024,
+        "standardDeviationNs": 1.10257776668578,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 74.96508675989708,
+        "errorNs": 0.6408389155651308,
+        "ciLowerNs": 74.32424784433195,
+        "ciUpperNs": 75.6059256754622,
+        "standardDeviationNs": 0.5351295183669612,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -2.6123420102046992,
+      "deltaPercent": -3.3673995795172496,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString64>.PopulateSegmented",
+      "type": "FixedStringBenchmarks<FixedString64>",
+      "method": "PopulateSegmented",
+      "capacityBytes": 64,
+      "before": {
+        "meanNs": 134.44090107740877,
+        "errorNs": 1.782503754996011,
+        "ciLowerNs": 132.65839732241275,
+        "ciUpperNs": 136.22340483240478,
+        "standardDeviationNs": 1.4884713657832935,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 132.55486858324707,
+        "errorNs": 0.2752285833534664,
+        "ciLowerNs": 132.27963999989362,
+        "ciUpperNs": 132.83009716660052,
+        "standardDeviationNs": 0.21488037416462435,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -1.8860324941616966,
+      "deltaPercent": -1.4028710601067362,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString64>.Serialize",
+      "type": "FixedStringBenchmarks<FixedString64>",
+      "method": "Serialize",
+      "capacityBytes": 64,
+      "before": {
+        "meanNs": 50.19923021437587,
+        "errorNs": 0.23394350625556684,
+        "ciLowerNs": 49.96528670812031,
+        "ciUpperNs": 50.43317372063144,
+        "standardDeviationNs": 0.19535342312540335,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 48.67322980795263,
+        "errorNs": 0.3846416726941345,
+        "ciLowerNs": 48.28858813525849,
+        "ciUpperNs": 49.05787148064677,
+        "standardDeviationNs": 0.340974824205332,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -1.5260004064232433,
+      "deltaPercent": -3.0398880618417,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString64>.SetAndHash",
+      "type": "FixedStringBenchmarks<FixedString64>",
+      "method": "SetAndHash",
+      "capacityBytes": 64,
+      "before": {
+        "meanNs": 52.24401562047725,
+        "errorNs": 1.2426071351728938,
+        "ciLowerNs": 51.00140848530435,
+        "ciUpperNs": 53.486622755650146,
+        "standardDeviationNs": 1.1623354857426698,
+        "retainedSamples": 15,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 52.01419746904327,
+        "errorNs": 0.24193085666125566,
+        "ciLowerNs": 51.77226661238201,
+        "ciUpperNs": 52.25612832570452,
+        "standardDeviationNs": 0.18888369938879015,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -0.22981815143398165,
+      "deltaPercent": -0.43989373463073633,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString8>.PopulateContiguous",
+      "type": "FixedStringBenchmarks<FixedString8>",
+      "method": "PopulateContiguous",
+      "capacityBytes": 8,
+      "before": {
+        "meanNs": 70.9985647839591,
+        "errorNs": 1.0038713489080489,
+        "ciLowerNs": 69.99469343505105,
+        "ciUpperNs": 72.00243613286715,
+        "standardDeviationNs": 0.8382780421033248,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 73.18712134205497,
+        "errorNs": 0.8205425753237681,
+        "ciLowerNs": 72.3665787667312,
+        "ciUpperNs": 74.00766391737874,
+        "standardDeviationNs": 0.6851902131214548,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 2.1885565580958684,
+      "deltaPercent": 3.0825363368335745,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString8>.PopulateSegmented",
+      "type": "FixedStringBenchmarks<FixedString8>",
+      "method": "PopulateSegmented",
+      "capacityBytes": 8,
+      "before": {
+        "meanNs": 137.5660129672495,
+        "errorNs": 3.240295246206554,
+        "ciLowerNs": 134.32571772104293,
+        "ciUpperNs": 140.80630821345605,
+        "standardDeviationNs": 2.705793284947653,
+        "retainedSamples": 13,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 129.34788668386145,
+        "errorNs": 1.3868967419812268,
+        "ciLowerNs": 127.96098994188021,
+        "ciUpperNs": 130.73478342584266,
+        "standardDeviationNs": 1.2294478377126914,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -8.218126283388045,
+      "deltaPercent": -5.973951055297755,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString8>.Serialize",
+      "type": "FixedStringBenchmarks<FixedString8>",
+      "method": "Serialize",
+      "capacityBytes": 8,
+      "before": {
+        "meanNs": 47.34093031383103,
+        "errorNs": 0.22780729123264754,
+        "ciLowerNs": 47.11312302259838,
+        "ciUpperNs": 47.56873760506368,
+        "standardDeviationNs": 0.20194523005444845,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 46.81211590705179,
+        "errorNs": 0.9829940619811336,
+        "ciLowerNs": 45.82912184507066,
+        "ciUpperNs": 47.79510996903292,
+        "standardDeviationNs": 0.9194932558921982,
+        "retainedSamples": 15,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -0.5288144067792402,
+      "deltaPercent": -1.117034251911908,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.FixedStringBenchmarks<FixedString8>.SetAndHash",
+      "type": "FixedStringBenchmarks<FixedString8>",
+      "method": "SetAndHash",
+      "capacityBytes": 8,
+      "before": {
+        "meanNs": 6.934045791012784,
+        "errorNs": 0.09001798682954171,
+        "ciLowerNs": 6.844027804183242,
+        "ciUpperNs": 7.0240637778423265,
+        "standardDeviationNs": 0.0797986006548191,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 7.822647771531137,
+        "errorNs": 0.13453209699013866,
+        "ciLowerNs": 7.688115674540998,
+        "ciUpperNs": 7.957179868521275,
+        "standardDeviationNs": 0.11925919986746854,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 0.8886019805183523,
+      "deltaPercent": 12.815057865208646,
+      "confidenceIntervalsOverlap": false
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.JsonParsingBenchmarks.PopulatorReusedInterned",
+      "type": "JsonParsingBenchmarks",
+      "method": "PopulatorReusedInterned",
+      "capacityBytes": null,
+      "before": {
+        "meanNs": 440.6513103796341,
+        "errorNs": 4.209283940835238,
+        "ciLowerNs": 436.44202643879885,
+        "ciUpperNs": 444.8605943204693,
+        "standardDeviationNs": 3.7314205756845675,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 441.57403679940995,
+        "errorNs": 5.621339519569277,
+        "ciLowerNs": 435.95269727984066,
+        "ciUpperNs": 447.19537631897924,
+        "standardDeviationNs": 4.3887721418823435,
+        "retainedSamples": 12,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": 0.92272641977587,
+      "deltaPercent": 0.20940058455309885,
+      "confidenceIntervalsOverlap": true
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.LargeJsonParsingBenchmarks.PopulatorReusedInterned",
+      "type": "LargeJsonParsingBenchmarks",
+      "method": "PopulatorReusedInterned",
+      "capacityBytes": null,
+      "before": {
+        "meanNs": 1881.0325341285165,
+        "errorNs": 15.692415948317155,
+        "ciLowerNs": 1865.3401181801994,
+        "ciUpperNs": 1896.7249500768337,
+        "standardDeviationNs": 13.910918002868762,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "after": {
+        "meanNs": 1878.5223483526756,
+        "errorNs": 12.564084021815745,
+        "ciLowerNs": 1865.95826433086,
+        "ciUpperNs": 1891.0864323744913,
+        "standardDeviationNs": 11.137733232681452,
+        "retainedSamples": 14,
+        "allocatedBytesPerOperation": 0
+      },
+      "deltaNs": -2.5101857758409096,
+      "deltaPercent": -0.13344722806741816,
+      "confidenceIntervalsOverlap": true
+    }
+  ]
+}

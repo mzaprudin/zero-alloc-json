@@ -84,6 +84,8 @@ The source-generated framework writer is fastest here; all three variants alloca
 
 <!-- LOCAL_RESULTS_END -->
 
+These tables retain results for the pinned pre-A1 revision. Current code includes the [FixedString memory-safety fix and API migration](docs/fixed-string-safety.md); the [A1 comparison](results/a1-fixed-string/20261204T055220Z/README.md) reports both versions separately.
+
 Allocated memory is managed bytes per operation; routing is normalized per message. Error is the half-width of the 99.9% confidence interval. Speedup is the corresponding standard mean divided by the method mean.
 
 [Raw reports and samples](results/local/20261110T182522Z/bdn/results/) · [Workloads and reproduction](docs/benchmark-methodology.md)

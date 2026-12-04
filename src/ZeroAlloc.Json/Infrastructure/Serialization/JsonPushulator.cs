@@ -266,10 +266,8 @@ internal static class JsonPushulatorInner<T>
 
             if (typeof(IFixedString).IsAssignableFrom(memberType))
             {
-                exprs[idx++] = Expression.Call(collector,
-                    typeof(IHeaderCollector).GetMethod(nameof(IHeaderCollector.AddHeader), [typeof(string), typeof(ReadOnlySpan<byte>)])!,
-                    Expression.Constant(attr.Name),
-                    Expression.Property(memberExpr, memberType.GetProperty(nameof(IFixedString.ReadOnlySpan))!));
+                var helper = typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.AddFixedStringHeader))!.MakeGenericMethod(memberType);
+                exprs[idx++] = Expression.Call(helper, collector, Expression.Constant(attr.Name), memberExpr);
             }
             else if (memberType == typeof(string))
             {
@@ -398,13 +396,19 @@ internal static class PushulatorHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void WriteFixedString<TFS>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TFS value) where TFS : IFixedString
     {
-        writer.WriteString(name, value.ReadOnlySpan);
+        value.WriteJsonProperty(writer, name);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void WriteFixedStringValue<TFS>(Utf8JsonWriter writer, TFS value) where TFS : IFixedString
     {
-        writer.WriteStringValue(value.ReadOnlySpan);
+        value.WriteJsonValue(writer);
+    }
+
+    /// <summary>Consumes fixed-string header bytes synchronously without returning a borrowed span.</summary>
+    public static void AddFixedStringHeader<TFS>(IHeaderCollector collector, string name, TFS value) where TFS : IFixedString
+    {
+        value.WriteHeader(collector, name);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -582,7 +586,7 @@ internal static class PushulatorHelper
         else if (type == typeof(int)) writer.WriteNumberValue((int)(object)item);
         else if (type == typeof(bool)) writer.WriteBooleanValue((bool)(object)item);
         else if (type == typeof(string)) writer.WriteStringValue((string)(object)item);
-        else if (typeof(IFixedString).IsAssignableFrom(type)) writer.WriteStringValue(((IFixedString)item).ReadOnlySpan);
+        else if (typeof(IFixedString).IsAssignableFrom(type)) ((IFixedString)item).WriteJsonValue(writer);
         else if (type == typeof(SymbolId)) writer.WriteStringValue(((SymbolId)(object)item).NativeSymbol);
         else
         {

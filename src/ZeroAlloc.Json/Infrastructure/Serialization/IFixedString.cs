@@ -3,12 +3,13 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace GapSonar.Core.Shared.Infrastructure.Serialization;
 
 /// <summary>
 /// Interface for fixed-size string structures using inline arrays.
-/// Provides unified access for zero-allocation JSON parsing and direct buffer access.
+/// Keeps byte-consuming operations within the owner lifetime; concrete types expose explicitly borrowed views.
 /// </summary>
 public interface IFixedString
 {
@@ -17,21 +18,17 @@ public interface IFixedString
     /// </summary>
     static abstract int Capacity { get; }
 
-    /// <summary>
-    /// Gets the span of valid bytes.
-    /// </summary>
-    Span<byte> Span { get; }
+    /// <summary>Copies the valid bytes to caller-owned storage without returning a borrowed view.</summary>
+    void CopyTo(Span<byte> destination);
 
-    /// <summary>
-    /// Gets the read-only span of valid bytes.
-    /// </summary>
-    ReadOnlySpan<byte> ReadOnlySpan { get; }
+    /// <summary>Writes the valid bytes as one JSON string value while the owner is alive.</summary>
+    void WriteJsonValue(Utf8JsonWriter writer);
 
-    /// <summary>
-    /// Gets the raw buffer span of full capacity, regardless of current length.
-    /// Useful for direct formatting into the buffer.
-    /// </summary>
-    Span<byte> RawSpan { get; }
+    /// <summary>Writes a named JSON string property while the owner is alive.</summary>
+    void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName);
+
+    /// <summary>Passes the valid bytes synchronously to a header collector.</summary>
+    void WriteHeader(IHeaderCollector collector, string name);
 
     /// <summary>
     /// Returns true if the string is empty.
@@ -111,9 +108,21 @@ public struct FixedString8 : IFixedString, IEquatable<FixedString8>
     public FixedString8(ReadOnlySpan<byte> utf8) => Set(utf8);
 
     public static int Capacity => FixedStringSizes.Size8;
-    public readonly Span<byte> Span => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly ReadOnlySpan<byte> ReadOnlySpan => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly Span<byte> RawSpan => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), Capacity);
+    /// <summary>Returns a writable view whose lifetime is bounded by the mutable owner reference.</summary>
+    public static Span<byte> AsSpan(ref FixedString8 value) => value._data[..value._length];
+    /// <summary>Returns a read-only view whose lifetime is bounded by the owner reference.</summary>
+    public static ReadOnlySpan<byte> AsReadOnlySpan(in FixedString8 value) => value._data[..value._length];
+    /// <summary>Returns the full writable buffer; publish its valid length with SetLength after writing.</summary>
+    public static Span<byte> AsRawSpan(ref FixedString8 value) => value._data;
+
+    /// <inheritdoc />
+    public readonly void CopyTo(Span<byte> destination) => _data[.._length].CopyTo(destination);
+    /// <inheritdoc />
+    public readonly void WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(_data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName) => writer.WriteString(propertyName, _data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteHeader(IHeaderCollector collector, string name) => collector.AddHeader(name, _data[.._length]);
     public readonly bool IsEmpty => _length == 0;
     public readonly int Length => _length;
 
@@ -122,7 +131,7 @@ public struct FixedString8 : IFixedString, IEquatable<FixedString8>
     {
         if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
         _length = (byte)utf8.Length;
-        utf8.CopyTo(RawSpan);
+        utf8.CopyTo(_data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -130,17 +139,23 @@ public struct FixedString8 : IFixedString, IEquatable<FixedString8>
     {
         if (string.IsNullOrEmpty(value)) { _length = 0; return; }
         // Use most efficient non-allocating encoding method
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), RawSpan);
+        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
     }
 
-    public void SetLength(int length) => _length = (byte)Math.Min(length, Capacity);
+    /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetLength(int length)
+    {
+        if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = (byte)length;
+    }
     public void Clear() { _length = 0; _data[0] = 0; }
-    public override readonly string ToString() => Encoding.UTF8.GetString(ReadOnlySpan);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool Equals(FixedString8 other) => FixedStringHelpers.Equals(ReadOnlySpan, other.ReadOnlySpan);
+    public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
+    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool Equals(FixedString8 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString8 other && Equals(other);
-    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(ReadOnlySpan);
+    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
     public static bool operator ==(FixedString8 left, FixedString8 right) => left.Equals(right);
     public static bool operator !=(FixedString8 left, FixedString8 right) => !left.Equals(right);
     public static implicit operator FixedString8(string s) => new(s);
@@ -160,9 +175,21 @@ public struct FixedString16 : IFixedString, IEquatable<FixedString16>
     public FixedString16(ReadOnlySpan<byte> utf8) => Set(utf8);
 
     public static int Capacity => FixedStringSizes.Size16;
-    public readonly Span<byte> Span => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly ReadOnlySpan<byte> ReadOnlySpan => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly Span<byte> RawSpan => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), Capacity);
+    /// <summary>Returns a writable view whose lifetime is bounded by the mutable owner reference.</summary>
+    public static Span<byte> AsSpan(ref FixedString16 value) => value._data[..value._length];
+    /// <summary>Returns a read-only view whose lifetime is bounded by the owner reference.</summary>
+    public static ReadOnlySpan<byte> AsReadOnlySpan(in FixedString16 value) => value._data[..value._length];
+    /// <summary>Returns the full writable buffer; publish its valid length with SetLength after writing.</summary>
+    public static Span<byte> AsRawSpan(ref FixedString16 value) => value._data;
+
+    /// <inheritdoc />
+    public readonly void CopyTo(Span<byte> destination) => _data[.._length].CopyTo(destination);
+    /// <inheritdoc />
+    public readonly void WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(_data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName) => writer.WriteString(propertyName, _data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteHeader(IHeaderCollector collector, string name) => collector.AddHeader(name, _data[.._length]);
     public readonly bool IsEmpty => _length == 0;
     public readonly int Length => _length;
 
@@ -171,24 +198,30 @@ public struct FixedString16 : IFixedString, IEquatable<FixedString16>
     {
         if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
         _length = (byte)utf8.Length;
-        utf8.CopyTo(RawSpan);
+        utf8.CopyTo(_data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
         if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), RawSpan);
+        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
     }
 
-    public void SetLength(int length) => _length = (byte)Math.Min(length, Capacity);
+    /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetLength(int length)
+    {
+        if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = (byte)length;
+    }
     public void Clear() { _length = 0; _data[0] = 0; }
-    public override readonly string ToString() => Encoding.UTF8.GetString(ReadOnlySpan);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool Equals(FixedString16 other) => FixedStringHelpers.Equals(ReadOnlySpan, other.ReadOnlySpan);
+    public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
+    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool Equals(FixedString16 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString16 other && Equals(other);
-    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(ReadOnlySpan);
+    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
     public static bool operator ==(FixedString16 left, FixedString16 right) => left.Equals(right);
     public static bool operator !=(FixedString16 left, FixedString16 right) => !left.Equals(right);
     public static implicit operator FixedString16(string s) => new(s);
@@ -204,9 +237,21 @@ public struct FixedString32 : IFixedString, IEquatable<FixedString32>
     public FixedString32(ReadOnlySpan<byte> utf8) => Set(utf8);
 
     public static int Capacity => FixedStringSizes.Size32;
-    public readonly Span<byte> Span => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly ReadOnlySpan<byte> ReadOnlySpan => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly Span<byte> RawSpan => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), Capacity);
+    /// <summary>Returns a writable view whose lifetime is bounded by the mutable owner reference.</summary>
+    public static Span<byte> AsSpan(ref FixedString32 value) => value._data[..value._length];
+    /// <summary>Returns a read-only view whose lifetime is bounded by the owner reference.</summary>
+    public static ReadOnlySpan<byte> AsReadOnlySpan(in FixedString32 value) => value._data[..value._length];
+    /// <summary>Returns the full writable buffer; publish its valid length with SetLength after writing.</summary>
+    public static Span<byte> AsRawSpan(ref FixedString32 value) => value._data;
+
+    /// <inheritdoc />
+    public readonly void CopyTo(Span<byte> destination) => _data[.._length].CopyTo(destination);
+    /// <inheritdoc />
+    public readonly void WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(_data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName) => writer.WriteString(propertyName, _data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteHeader(IHeaderCollector collector, string name) => collector.AddHeader(name, _data[.._length]);
     public readonly bool IsEmpty => _length == 0;
     public readonly int Length => _length;
 
@@ -215,24 +260,30 @@ public struct FixedString32 : IFixedString, IEquatable<FixedString32>
     {
         if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
         _length = (byte)utf8.Length;
-        utf8.CopyTo(RawSpan);
+        utf8.CopyTo(_data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
         if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), RawSpan);
+        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
     }
 
-    public void SetLength(int length) => _length = (byte)Math.Min(length, Capacity);
+    /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetLength(int length)
+    {
+        if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = (byte)length;
+    }
     public void Clear() { _length = 0; _data[0] = 0; }
-    public override readonly string ToString() => Encoding.UTF8.GetString(ReadOnlySpan);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool Equals(FixedString32 other) => FixedStringHelpers.Equals(ReadOnlySpan, other.ReadOnlySpan);
+    public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
+    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool Equals(FixedString32 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString32 other && Equals(other);
-    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(ReadOnlySpan);
+    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
     public static bool operator ==(FixedString32 left, FixedString32 right) => left.Equals(right);
     public static bool operator !=(FixedString32 left, FixedString32 right) => !left.Equals(right);
     public static implicit operator FixedString32(string s) => new(s);
@@ -248,9 +299,21 @@ public struct FixedString64 : IFixedString, IEquatable<FixedString64>
     public FixedString64(ReadOnlySpan<byte> utf8) => Set(utf8);
 
     public static int Capacity => FixedStringSizes.Size64;
-    public readonly Span<byte> Span => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly ReadOnlySpan<byte> ReadOnlySpan => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly Span<byte> RawSpan => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), Capacity);
+    /// <summary>Returns a writable view whose lifetime is bounded by the mutable owner reference.</summary>
+    public static Span<byte> AsSpan(ref FixedString64 value) => value._data[..value._length];
+    /// <summary>Returns a read-only view whose lifetime is bounded by the owner reference.</summary>
+    public static ReadOnlySpan<byte> AsReadOnlySpan(in FixedString64 value) => value._data[..value._length];
+    /// <summary>Returns the full writable buffer; publish its valid length with SetLength after writing.</summary>
+    public static Span<byte> AsRawSpan(ref FixedString64 value) => value._data;
+
+    /// <inheritdoc />
+    public readonly void CopyTo(Span<byte> destination) => _data[.._length].CopyTo(destination);
+    /// <inheritdoc />
+    public readonly void WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(_data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName) => writer.WriteString(propertyName, _data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteHeader(IHeaderCollector collector, string name) => collector.AddHeader(name, _data[.._length]);
     public readonly bool IsEmpty => _length == 0;
     public readonly int Length => _length;
 
@@ -259,24 +322,30 @@ public struct FixedString64 : IFixedString, IEquatable<FixedString64>
     {
         if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
         _length = (byte)utf8.Length;
-        utf8.CopyTo(RawSpan);
+        utf8.CopyTo(_data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
         if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), RawSpan);
+        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
     }
 
-    public void SetLength(int length) => _length = (byte)Math.Min(length, Capacity);
+    /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetLength(int length)
+    {
+        if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = (byte)length;
+    }
     public void Clear() { _length = 0; _data[0] = 0; }
-    public override readonly string ToString() => Encoding.UTF8.GetString(ReadOnlySpan);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool Equals(FixedString64 other) => FixedStringHelpers.Equals(ReadOnlySpan, other.ReadOnlySpan);
+    public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
+    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool Equals(FixedString64 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString64 other && Equals(other);
-    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(ReadOnlySpan);
+    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
     public static bool operator ==(FixedString64 left, FixedString64 right) => left.Equals(right);
     public static bool operator !=(FixedString64 left, FixedString64 right) => !left.Equals(right);
     public static implicit operator FixedString64(string s) => new(s);
@@ -292,9 +361,21 @@ public struct FixedString128 : IFixedString, IEquatable<FixedString128>
     public FixedString128(ReadOnlySpan<byte> utf8) => Set(utf8);
 
     public static int Capacity => FixedStringSizes.Size128;
-    public readonly Span<byte> Span => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly ReadOnlySpan<byte> ReadOnlySpan => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in _data[0]), _length);
-    public readonly Span<byte> RawSpan => MemoryMarshal.CreateSpan(ref Unsafe.AsRef(in _data[0]), Capacity);
+    /// <summary>Returns a writable view whose lifetime is bounded by the mutable owner reference.</summary>
+    public static Span<byte> AsSpan(ref FixedString128 value) => value._data[..value._length];
+    /// <summary>Returns a read-only view whose lifetime is bounded by the owner reference.</summary>
+    public static ReadOnlySpan<byte> AsReadOnlySpan(in FixedString128 value) => value._data[..value._length];
+    /// <summary>Returns the full writable buffer; publish its valid length with SetLength after writing.</summary>
+    public static Span<byte> AsRawSpan(ref FixedString128 value) => value._data;
+
+    /// <inheritdoc />
+    public readonly void CopyTo(Span<byte> destination) => _data[.._length].CopyTo(destination);
+    /// <inheritdoc />
+    public readonly void WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(_data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteJsonProperty(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName) => writer.WriteString(propertyName, _data[.._length]);
+    /// <inheritdoc />
+    public readonly void WriteHeader(IHeaderCollector collector, string name) => collector.AddHeader(name, _data[.._length]);
     public readonly bool IsEmpty => _length == 0;
     public readonly int Length => _length;
 
@@ -303,24 +384,30 @@ public struct FixedString128 : IFixedString, IEquatable<FixedString128>
     {
         if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
         _length = (byte)utf8.Length;
-        utf8.CopyTo(RawSpan);
+        utf8.CopyTo(_data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
         if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), RawSpan);
+        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
     }
 
-    public void SetLength(int length) => _length = (byte)Math.Min(length, Capacity);
+    /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetLength(int length)
+    {
+        if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = (byte)length;
+    }
     public void Clear() { _length = 0; _data[0] = 0; }
-    public override readonly string ToString() => Encoding.UTF8.GetString(ReadOnlySpan);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(ReadOnlySpan, out res, out _);
-    public readonly bool Equals(FixedString128 other) => FixedStringHelpers.Equals(ReadOnlySpan, other.ReadOnlySpan);
+    public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
+    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool Equals(FixedString128 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString128 other && Equals(other);
-    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(ReadOnlySpan);
+    public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
     public static bool operator ==(FixedString128 left, FixedString128 right) => left.Equals(right);
     public static bool operator !=(FixedString128 left, FixedString128 right) => !left.Equals(right);
     public static implicit operator FixedString128(string s) => new(s);

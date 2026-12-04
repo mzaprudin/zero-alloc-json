@@ -1,0 +1,23 @@
+{
+  "baseRevision": "9b26b181494a96457ed9e137edcdf7bf91a7e3eb",
+  "files": {
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/IFixedString.cs": {
+      "baseSha256": "8d602f1d12ecad181f04386f149ddab24fd7cc72fc345da15bbfcb0e74629049",
+      "sha256": "7c68846c136f5274f19b3e2f006b253f800e260be729457b495f32dc1f01331c",
+      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
+      "reference": "fixed-string-safety.md"
+    },
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/FixedStringHelpers.cs": {
+      "baseSha256": "487c4409e752eca24cd7661d5aab7d7a2fb3d82c6a4e355411c37920cb9c15ce",
+      "sha256": "0a852b7b145b02e09aa5c82acdaec9273acc909489a7b013de99c86db9b3dda9",
+      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
+      "reference": "fixed-string-safety.md"
+    },
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulator.cs": {
+      "baseSha256": "bbbb8f67838ad13eb50df39ed3b1eba818fa4024f8a5ef44b3f29f558db09065",
+      "sha256": "71dc4281605b32970a819750fe9c2212d4a29da8350e7143a92d7c4ba2f200c0",
+      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
+      "reference": "fixed-string-safety.md"
+    }
+  }
+}

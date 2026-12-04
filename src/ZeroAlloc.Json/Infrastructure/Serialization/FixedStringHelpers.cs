@@ -1,7 +1,6 @@
 #pragma warning disable MA0048
 
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace GapSonar.Core.Shared.Infrastructure.Serialization;
 
@@ -56,23 +55,4 @@ public static class FixedStringHelpers
             buffer[0] = 0;
     }
 
-    /// <summary>
-    /// Creates a span from inline array buffer.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Span<byte> CreateSpan<TBuffer>(ref TBuffer buffer, int length)
-        where TBuffer : struct
-    {
-        return MemoryMarshal.CreateSpan(ref Unsafe.As<TBuffer, byte>(ref buffer), length);
-    }
-
-    /// <summary>
-    /// Creates a read-only span from inline array buffer.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ReadOnlySpan<byte> CreateReadOnlySpan<TBuffer>(ref TBuffer buffer, int length)
-        where TBuffer : struct
-    {
-        return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<TBuffer, byte>(ref buffer), length);
-    }
 }
