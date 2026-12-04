@@ -94,6 +94,12 @@ internal static class JsonPopulator<T>
 
     static JsonPopulator()
     {
+        if (typeof(T).IsEnum)
+        {
+            _rootAction = (ref target, ref reader, _) => target = EnumDispatch<T>.Read(ref reader);
+            return;
+        }
+
         // 1. Check if T itself is a collection (for Root Array support)
         if (typeof(T).IsGenericType)
         {
@@ -212,6 +218,12 @@ internal static class JsonPopulator<T>
     {
         if (reader.TokenType == JsonTokenType.None) reader.Read();
 
+        if (typeof(T).IsEnum)
+        {
+            _rootAction!(ref target, ref reader, interner);
+            return;
+        }
+
         // Support for Root Arrays (List/FastList as target)
         if (reader.TokenType == JsonTokenType.StartArray && _rootAction is not null)
         {
@@ -307,9 +319,13 @@ internal static class JsonPopulator<T>
             list.Clear();
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
             {
-                ref TItem item = ref list.AddAndGetRef();
-                if (itemParser is not null) item = itemParser(ref reader, interner);
-                else JsonPopulator.Populate(ref reader, ref item, interner);
+                if (typeof(TItem).IsEnum) list.Add(itemParser!(ref reader, interner));
+                else
+                {
+                    ref TItem item = ref list.AddAndGetRef();
+                    if (itemParser is not null) item = itemParser(ref reader, interner);
+                    else JsonPopulator.Populate(ref reader, ref item, interner);
+                }
             }
         };
     }
@@ -411,80 +427,11 @@ internal static class JsonPopulator<T>
     private static PropAction CreateEnumParser<TEnum>(object setterObj) where TEnum : struct, Enum
     {
         var setter = (SetterDelegate<TEnum>)setterObj;
-        var names = Enum.GetNames<TEnum>();
-        var values = Enum.GetValues<TEnum>();
-        var lookup = new (byte[] bytes, TEnum value)[names.Length];
-
-        for (int i = 0; i < names.Length; i++)
-        {
-            var field = typeof(TEnum).GetField(names[i])!;
-            var attr = field.GetCustomAttribute<JsonPropertyNameAttribute>();
-            string name = attr?.Name ?? names[i];
-            lookup[i] = (Encoding.UTF8.GetBytes(name), values[i]);
-        }
-
         return (ref target, ref reader, _) =>
         {
-            if (reader.TokenType == JsonTokenType.Number)
-            {
-                if (reader.TryGetInt32(out int val))
-                {
-                    setter(ref target, Unsafe.As<int, TEnum>(ref val));
-                }
-            }
-            else if (reader.TokenType == JsonTokenType.String)
-            {
-                // Try exact match first (handles escaping correctly and supports multi-segment)
-                for (int i = 0; i < lookup.Length; i++)
-                {
-                    if (reader.ValueTextEquals(lookup[i].bytes))
-                    {
-                        setter(ref target, lookup[i].value);
-                        return;
-                    }
-                }
-
-                // Fallback to case-insensitive or number-as-string
-                if (!reader.HasValueSequence)
-                {
-                    SearchEnumFallback(ref target, reader.ValueSpan, lookup, setter);
-                }
-                else
-                {
-                    int len = (int)reader.ValueSequence.Length;
-                    if (len <= 128)
-                    {
-                        Span<byte> buffer = stackalloc byte[len];
-                        reader.ValueSequence.CopyTo(buffer);
-                        SearchEnumFallback(ref target, buffer, lookup, setter);
-                    }
-                    else
-                    {
-                        using var buffer = new PoolRental<byte>((int)reader.ValueSequence.Length);
-                        reader.ValueSequence.CopyTo(buffer.Span);
-                        SearchEnumFallback(ref target, buffer.Span, lookup, setter);
-                    }
-                }
-            }
+            TEnum value = EnumCodec<TEnum>.Read(ref reader);
+            setter(ref target, value);
         };
-    }
-
-    private static void SearchEnumFallback<TEnum>(ref T target, ReadOnlySpan<byte> span, (byte[] bytes, TEnum value)[] lookup, SetterDelegate<TEnum> setter) where TEnum : struct, Enum
-    {
-        for (int i = 0; i < lookup.Length; i++)
-        {
-            if (Ascii.EqualsIgnoreCase(span, lookup[i].bytes))
-            {
-                setter(ref target, lookup[i].value);
-                return;
-            }
-        }
-
-        // Fallback: try parsing as number from string
-        if (Utf8Parser.TryParse(span, out int intVal, out int _))
-        {
-            setter(ref target, Unsafe.As<int, TEnum>(ref intVal));
-        }
     }
 
     private static PropAction CreateListParser<TItem>(object? setterObj, object getterObj)
@@ -548,15 +495,12 @@ internal static class JsonPopulator<T>
 
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
             {
-                ref TItem item = ref list.AddAndGetRef();
-
-                if (itemParser is not null)
-                {
-                    item = itemParser(ref reader, interner);
-                }
+                if (typeof(TItem).IsEnum) list.Add(itemParser!(ref reader, interner));
                 else
                 {
-                    JsonPopulator.Populate(ref reader, ref item, interner);
+                    ref TItem item = ref list.AddAndGetRef();
+                    if (itemParser is not null) item = itemParser(ref reader, interner);
+                    else JsonPopulator.Populate(ref reader, ref item, interner);
                 }
             }
         };
@@ -599,6 +543,11 @@ internal static class JsonPopulator<T>
         if (t == typeof(string)) return (ParserDelegate<TItem>)(object)new ParserDelegate<string>(ParserHelpers.ParseString);
         if (t == typeof(DateTime)) return (ParserDelegate<TItem>)(object)new ParserDelegate<DateTime>(ParserHelpers.ParseDateTime);
         if (t == typeof(Guid)) return (ParserDelegate<TItem>)(object)new ParserDelegate<Guid>(ParserHelpers.ParseGuid);
+        if (t.IsEnum)
+        {
+            var read = EnumDispatch<TItem>.Read;
+            return (ref Utf8JsonReader reader, StringInternerDelegate? _) => read(ref reader);
+        }
         return null;
     }
 

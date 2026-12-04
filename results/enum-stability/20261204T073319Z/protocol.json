@@ -1,0 +1,195 @@
+{
+  "protocol_version": 1,
+  "registered_utc": "2026-12-04T07:53:51.569761+00:00",
+  "seed": 20261204,
+  "baseline": "Current safe A2 working tree plus identical new benchmark corpus, not unsafe pre-A2 code.",
+  "source_manifest_sha256": "e82960bcb65b84d95afc23567179527ed47c0d443a3844b70334c67faa33cf44",
+  "release_binary_manifest_sha256": "a381a4e55b2eb702e67ff681dee8e4957f44354e00bf591d3651ebd420a4f2dd",
+  "binary_identity": "Check frozen root Release fingerprints before every arm. BDN rebuilds project references in a different ArtifactsPath, so root/worker DLL hashes need not agree. At the first Execute line before any actual sample, freeze BDN-specific library and harness SHA256 in supplemental immutable UTC+hash records; require library/harness equality at all 24 AA worker Executes. Generated-worker SHA256/source is pinned separately for every launch, not required to equal across rebuilds; exact metric sets and 5/15/500/1+affinity/outlier settings are validated. Any mismatch invalidates/stops the experiment; no selective replacement. Profiling has a separate build-context identity and is never part of timed inference.",
+  "runtime_sha256": {
+    "src/ZeroAlloc.Json/AssemblyInfo.cs": "97a90582a4ad5a298344d7b265cb59ef39e9834c79003a3b7414ba9c51693335",
+    "src/ZeroAlloc.Json/GlobalUsings.cs": "8775392b2aff10b3da6da1d8a5a30322207faed9a4e7e0837da2b750498973dc",
+    "src/ZeroAlloc.Json/Infrastructure/Collections/FastList.cs": "a9528e08e05b48f675f0155cfea228fb2e0b7ab7596db5d228eea7ab35fc1566",
+    "src/ZeroAlloc.Json/Infrastructure/Collections/PoolRental.cs": "195ef54b88061eb48f12c7f20eee5b3822ad7180f5220a879ae5280e3fa77fc2",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/EnumCodec.cs": "c229fcda28e40693bab18b9701ad1fe12e30bbc192d5bc67b325613a2c4730e0",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/FastJsonParser.cs": "8e0fb419e92a91cc19e7f2bf142b755d8e3ff4b1b99addf763267123ef96317f",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/FixedStringHelpers.cs": "0a852b7b145b02e09aa5c82acdaec9273acc909489a7b013de99c86db9b3dda9",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/IFixedString.cs": "7c68846c136f5274f19b3e2f006b253f800e260be729457b495f32dc1f01331c",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonInternAttribute.cs": "d9baf8c2451dfc63752d12bf2fd83a15881ef1e7e6f56e512f04287bca0c42c1",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": "278f65e304989cec458c18b047dd39bbf779f1f6027f305bed68346455250848",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPositionAttribute.cs": "e29da0eb50ac91e56ab601a77a5b25db225c24021c9771a37a64d389c5dce18d",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulator.cs": "f2220a905dc9a080d7ce0278636bdc05ccf71dafa94fca8fd367ac66103c57e7",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulatorAttributes.cs": "c866e65924e34a81c761fca2d76316d4189842ed1f4320c59eb02e4d9194818a",
+    "src/ZeroAlloc.Json/Routing/MessageRouters.cs": "975757b5f679f125625d8fe14ea76ef5398a385fdf957dcdc7eb72768c613587",
+    "src/ZeroAlloc.Json/Routing/RouterContracts.cs": "0d0ba0373c4de3a36a6434c67433aedd5f623fd40dbe8dd209f771161b72a87a",
+    "src/ZeroAlloc.Json/SharedKernel/ExchangeId.cs": "8025e3601bf51e749a060b967965b2f0c79c0824eaffa8d39b5c7ee179bb90f4",
+    "src/ZeroAlloc.Json/SharedKernel/Shared.cs": "e72c55db8a16b1568ffd6d52bcfee75280a0a578936a9c45fb2b1a3c3dd5305b",
+    "src/ZeroAlloc.Json/SharedKernel/SymbolId.cs": "9cff8ec23ce6eac53f816a61311d7cc0947119df415fcf47650f1c1329cb968d",
+    "src/ZeroAlloc.Json/SharedKernel/SymbolType.cs": "d322cb1d096944c86d18415b67d98f15832187e2305e92ae8ecee50a5f0cf8b9",
+    "src/ZeroAlloc.Json/ZeroAlloc.Json.csproj": "3702bcd64b09004893c0afdb530b6b91249de567d2b8708f8ac16dab0c9dd561",
+    "src/ZeroAlloc.Json/packages.lock.json": "a29c6aa8cfb81874ff8bb78dc369d7416f28c9b8cc47e99592bfc019b20c41eb"
+  },
+  "runner_sha256": "c4957fa2c50a47d1d7b6e5a206254e3a7ce361d66cb692f97dc49bfd86c2151d",
+  "harness_sha256": "c5d6177add46c0063c74c9df296292b86af35c323c949980e6315e34066a44ad",
+  "settings": {
+    "warmup_count": 5,
+    "iteration_count": 15,
+    "iteration_time_ms": 500,
+    "launch_count": 1,
+    "outliers": "DontRemove",
+    "logical_cpu": 12,
+    "affinity_mask": 4096,
+    "smt_sibling": 28,
+    "orchestrator_cpu": 0
+  },
+  "launch_mean": "BenchmarkDotNet Statistics.Mean of all 15 overhead-adjusted WorkloadResult samples; ns per JSON document. Raw WorkloadActual and Warmup retained. No process or iteration excluded for being noisy.",
+  "inference": "Natural log of each paired B/A launch-mean ratio; exponentiate mean ± t(n-1,.975)*sample_sd/sqrt(n). Unit=pair of independent benchmark worker processes, not the 15 iterations. Approximate normal log-ratios and independent pairs are assumptions; time/order/nonstationarity diagnostics remain material.",
+  "aa": {
+    "pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "B",
+          "A"
+        ]
+      },
+      {
+        "pair": 2,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 3,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 4,
+        "order": [
+          "B",
+          "A"
+        ]
+      }
+    ],
+    "metrics": [
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.MixedDocument",
+      "GapSonar.TransportLab.Benchmarks.JsonParsingBenchmarks.PopulatorReusedInterned",
+      "GapSonar.TransportLab.Benchmarks.LargeJsonParsingBenchmarks.PopulatorReusedInterned"
+    ],
+    "df": 3,
+    "t_critical": 3.182446305284263,
+    "metric_order": "BDN canonical type/method order within each arm; recorded actual Execute order retained.",
+    "labels": "A and B are labels for the exact same frozen build. Each metric launches its own worker process.",
+    "gate": "All three 95% CIs wholly within [0.97,1.03], no failed setup/process/samples/fingerprints or confirmed cgroup throttling; feasibility only. Failure => no runtime optimization and no A/B; retain all runs, diagnose/profile A separately. Never add pairs until favorable."
+  },
+  "conditional_ab": {
+    "pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 2,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 3,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 4,
+        "order": [
+          "B",
+          "A"
+        ]
+      },
+      {
+        "pair": 5,
+        "order": [
+          "B",
+          "A"
+        ]
+      },
+      {
+        "pair": 6,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 7,
+        "order": [
+          "B",
+          "A"
+        ]
+      },
+      {
+        "pair": 8,
+        "order": [
+          "B",
+          "A"
+        ]
+      },
+      {
+        "pair": 9,
+        "order": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "pair": 10,
+        "order": [
+          "B",
+          "A"
+        ]
+      }
+    ],
+    "metrics": [
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.MixedDocument",
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.Uniform13",
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.Uniform64",
+      "GapSonar.TransportLab.Benchmarks.JsonParsingBenchmarks.PopulatorReusedInterned",
+      "GapSonar.TransportLab.Benchmarks.LargeJsonParsingBenchmarks.PopulatorReusedInterned",
+      "GapSonar.TransportLab.Benchmarks.EnumBenchmarks.WriteKnownName",
+      "GapSonar.TransportLab.Benchmarks.EnumBenchmarks.PopulateNumericSegmented"
+    ],
+    "primary": "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.MixedDocument",
+    "critical_guardrails": [
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.Uniform13",
+      "GapSonar.TransportLab.Benchmarks.EnumCorpusBenchmarks.Uniform64",
+      "GapSonar.TransportLab.Benchmarks.JsonParsingBenchmarks.PopulatorReusedInterned",
+      "GapSonar.TransportLab.Benchmarks.LargeJsonParsingBenchmarks.PopulatorReusedInterned",
+      "GapSonar.TransportLab.Benchmarks.EnumBenchmarks.WriteKnownName",
+      "GapSonar.TransportLab.Benchmarks.EnumBenchmarks.PopulateNumericSegmented"
+    ],
+    "df": 9,
+    "t_critical": 2.2621571628540993,
+    "success": "Primary upper95 <0.95 and every guardrail upper95 <=1.03; correctness and warmed allocations cannot worsen. One candidate only after baseline profile and independent review. No new local path superiority claim is preregistered."
+  },
+  "corpus": {
+    "documents_per_invocation": 4992,
+    "weights": "Uniform synthetic, not production-weighted: 13*64*6; exact ASCII name / ASCII-ignore-case name / quoted integer D2 (00..09 included), each contiguous or actually segmented inside every enum token; fixed xorshift32 shuffle. MixedDocument contains two enum fields plus int/decimal/bool/long.",
+    "content_order_layout_expectations_sha256": "e678aa8b43dfcecbde477edfefd24640f92ee807452eb35fd0e1c27dae04d178",
+    "coverage_sha256": "c7a04a5ed6fc2f3c059b21f6c360f29d27097999f9c37165337419bb2f81c5ef",
+    "corpus_shuffle_seed": "0x5EED2026",
+    "setup": "Independent JsonDocument + typed oracle per input after resetting every field; checks actual HasValueSequence, checksum and complete coverage; public content/order/layout/expectation and coverage hashes retained separately."
+  },
+  "failure_policy": "All attempts retained. Crash, setup failure, incomplete samples or changed fingerprints invalidate the experiment; no selective replacement. Noise remains. Host drift or order dependence limits inference; no adaptive extension. No host-global changes or other builds/tests while measurement lock is held.",
+  "conditions": "Read-only pre/post and 1-second loadavg, CPU12/28 counters/frequency, temperatures where exposed, CPU pressure/cgroup throttling; warmup/actual/result sequences plus worker start/end timestamps. No observation dropped on this basis.",
+  "profiling": "Separate baseline diagnostic run even if AA no-go. EventPipe CPU sampling attaches only after first WorkloadActual line, after setup/oracle and all warmups; requested 5 seconds in subsequent actual workload. Disassembly is separate from inference and profiling timings are never substituted. Missing profiler data is reported explicitly."
+}

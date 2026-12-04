@@ -24,3 +24,15 @@ A timing difference after extraction does not by itself establish an algorithm c
 The additional FixedStringBenchmarks suite has 20 cases: contiguous and segmented population, property serialization, and Set plus hashing for capacities 8, 16, 32, 64 and 128 bytes. It uses full-capacity ASCII values, pre-created segments and the same public operations on both revisions. Two existing PopulatorReusedInterned workloads provide controls. The 22-case comparison is run sequentially with the 5/15/500 ms/one-launch settings above and CPU affinity fixed to logical CPU 12. Dry execution validates setup and output; it is not the performance result.
 
 Source snapshots include uncommitted changes and the exact harness; binary hashes and full measurement samples are retained. Historical import fingerprints and published bundles are preserved; intentional A1 library changes are recorded in [source amendments](source-amendments.json). See the [API migration](fixed-string-safety.md).
+
+## A2 enum comparison
+
+The seven EnumBenchmarks cases use one dense Int32 enum: numeric, quoted numeric and named property reads from contiguous/two-segment input, plus known-name property writing. Both revisions handle these inputs correctly; setup validates every value and exact writer bytes. Two existing PopulatorReusedInterned workloads provide controls. Unsafe old 64-bit reads, unbounded sparse caches and outputs with different semantics are excluded from before/after timing. There is no fresh System.Text.Json speed comparison.
+
+The [nine-case report and raw bundles](../results/a2-enum/20261204T063815Z/README.md) use the same sequential 5/15/500 ms/one-launch settings and logical CPU 12. Both phases retain the actual launched BenchmarkDotNet worker DLL, library/harness binaries, generated worker sources and fingerprints, in addition to the root Release fingerprints. The report preserves the 32 to 0 B/op segmented numeric change, the writing slowdown, the name-lookup-order caveat and material movement in unchanged controls; this single series does not isolate A2 timing costs. [Enum contract](enum-safety.md).
+
+## Preregistered paired-process calibration
+
+The [safe-A2 A/A study](../results/enum-stability/20261204T073319Z/README.md) uses a uniform synthetic corpus and four balanced pairs on MixedDocument plus the unchanged Trade/Large controls. Each process retains 5/15/500 ms/one-launch settings with DontRemove outliers; inference uses the four paired log ratios of launch means and 95% Student-t intervals, not the 15 within-process iterations. The immutable protocol, sources, actual worker identities, conditions and full samples are retained.
+
+The preregistered ±3% equivalence gate failed for all three metrics. No runtime optimization or A/B was attempted. Order and within-process movement remain visible in the report; coarse host telemetry and the separate warmed-workload EventPipe/JIT diagnostics do not identify their cause. This is a feasibility result for the recorded host/protocol, and supplies no timing-speedup claim.

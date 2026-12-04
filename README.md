@@ -86,6 +86,8 @@ The source-generated framework writer is fastest here; all three variants alloca
 
 These tables retain results for the pinned pre-A1 revision. Current code includes the [FixedString memory-safety fix and API migration](docs/fixed-string-safety.md); the [A1 comparison](results/a1-fixed-string/20261204T055220Z/README.md) reports both versions separately.
 
+A2 adds [checked full-width enum conversion and bounded naming caches](docs/enum-safety.md). The [separate A2 comparison](results/a2-enum/20261204T063815Z/README.md) retains supported-path timings, allocations and control checks before and after the change.
+
 Allocated memory is managed bytes per operation; routing is normalized per message. Error is the half-width of the 99.9% confidence interval. Speedup is the corresponding standard mean divided by the method mean.
 
 [Raw reports and samples](results/local/20261110T182522Z/bdn/results/) · [Workloads and reproduction](docs/benchmark-methodology.md)

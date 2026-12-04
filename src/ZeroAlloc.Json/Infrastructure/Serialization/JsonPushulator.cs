@@ -74,6 +74,17 @@ internal static class JsonPushulatorInner<T>
         var writerParam = Expression.Parameter(typeof(Utf8JsonWriter), "writer");
         var collectorParam = Expression.Parameter(typeof(IHeaderCollector), "collector");
 
+        bool rootEnumCollection = IsCollection(type, out var rootItemType) && rootItemType.IsEnum;
+        if (type.IsEnum || rootEnumCollection)
+        {
+            var method = type.IsEnum
+                ? typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteEnumAsStringValue))!.MakeGenericMethod(type)
+                : typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteCollectionValue))!.MakeGenericMethod(type, rootItemType);
+            var call = Expression.Call(method, writerParam, targetParam, Expression.Constant(false));
+            _pushDelegate = _pushRawDelegate = Expression.Lambda<PushDelegate>(call, targetParam, writerParam).Compile();
+            return;
+        }
+
         var allMembers = type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
             .Where(static m =>
             {
@@ -206,6 +217,18 @@ internal static class JsonPushulatorInner<T>
                 writer, val);
         }
 
+        // Enum transformations use the same typed codec as collection elements.
+        if (type.IsEnum)
+        {
+            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteEnumAsStringValue))!.MakeGenericMethod(type),
+                writer, val, Expression.Constant(toString));
+        }
+        if (IsCollection(type, out var enumItem) && enumItem.IsEnum)
+        {
+            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteCollectionValue))!.MakeGenericMethod(type, enumItem),
+                writer, val, Expression.Constant(toString));
+        }
+
         // 3. Transformations
         if (toString)
         {
@@ -227,10 +250,6 @@ internal static class JsonPushulatorInner<T>
         else if (type == typeof(int)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteNumberValue), [typeof(int)]);
         else if (type == typeof(bool)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteBooleanValue), [typeof(bool)]);
         else if (type == typeof(string)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteStringValue), [typeof(string)]);
-        else if (type.IsEnum)
-        {
-            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteEnumAsStringValue))!.MakeGenericMethod(type), writer, val);
-        }
 
         if (method is not null) return Expression.Call(writer, method, val);
 
@@ -325,6 +344,18 @@ internal static class JsonPushulatorInner<T>
                 writer, nameExpr, val);
         }
 
+        // Enum transformations use the same typed codec as collection elements.
+        if (type.IsEnum)
+        {
+            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteEnumAsString))!.MakeGenericMethod(type),
+                writer, nameExpr, val, Expression.Constant(toString));
+        }
+        if (IsCollection(type, out var enumItem) && enumItem.IsEnum)
+        {
+            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteCollection))!.MakeGenericMethod(type, enumItem),
+                writer, nameExpr, val, Expression.Constant(toString));
+        }
+
         // 3. Transformations
         if (toString)
         {
@@ -342,7 +373,7 @@ internal static class JsonPushulatorInner<T>
         if (IsCollection(type, out var itemType))
         {
             var pushMethod = typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteCollection))!.MakeGenericMethod(type, itemType);
-            return Expression.Call(pushMethod, writer, nameExpr, val);
+            return Expression.Call(pushMethod, writer, nameExpr, val, Expression.Constant(false));
         }
 
         // 5. Standard Primitives
@@ -353,10 +384,6 @@ internal static class JsonPushulatorInner<T>
         else if (type == typeof(int)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteNumber), [typeof(ReadOnlySpan<byte>), typeof(int)]);
         else if (type == typeof(bool)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteBoolean), [typeof(ReadOnlySpan<byte>), typeof(bool)]);
         else if (type == typeof(string)) method = typeof(Utf8JsonWriter).GetMethod(nameof(Utf8JsonWriter.WriteString), [typeof(ReadOnlySpan<byte>), typeof(string)]);
-        else if (type.IsEnum)
-        {
-            return Expression.Call(typeof(PushulatorHelper).GetMethod(nameof(PushulatorHelper.WriteEnumAsString))!.MakeGenericMethod(type), writer, nameExpr, val);
-        }
 
         if (method is not null) return Expression.Call(writer, method, nameExpr, val);
 
@@ -476,15 +503,15 @@ internal static class PushulatorHelper
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void WriteEnumAsString<TEnum>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TEnum val) where TEnum : struct, Enum
+    public static void WriteEnumAsString<TEnum>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TEnum val, bool stringOnly) where TEnum : struct, Enum
     {
-        writer.WriteString(name, EnumNameCache<TEnum>.GetName(val));
+        EnumCodec<TEnum>.WriteProperty(writer, name, val, stringOnly);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void WriteEnumAsStringValue<TEnum>(Utf8JsonWriter writer, TEnum val) where TEnum : struct, Enum
+    public static void WriteEnumAsStringValue<TEnum>(Utf8JsonWriter writer, TEnum val, bool stringOnly) where TEnum : struct, Enum
     {
-        writer.WriteStringValue(EnumNameCache<TEnum>.GetName(val));
+        EnumCodec<TEnum>.WriteValue(writer, val, stringOnly);
     }
 
     public static void WriteRawObject<TVal>(Utf8JsonWriter writer, TVal value)
@@ -499,52 +526,6 @@ internal static class PushulatorHelper
         JsonPushulator.Push(value, writer);
     }
 
-    private static class EnumNameCache<TEnum> where TEnum : struct, Enum
-    {
-        private static readonly byte[][] _cache;
-        private static readonly int _min;
-        private static readonly int _max;
-
-        static EnumNameCache()
-        {
-            var values = Enum.GetValues<TEnum>();
-            if (values.Length == 0)
-            {
-                _cache = [];
-                return;
-            }
-
-            _min = values.Min(v => Convert.ToInt32(v, CultureInfo.InvariantCulture));
-            _max = values.Max(v => Convert.ToInt32(v, CultureInfo.InvariantCulture));
-
-            var range = _max - _min + 1;
-            _cache = new byte[range][];
-
-            foreach (var v in values)
-            {
-                var valInt = Convert.ToInt32(v, CultureInfo.InvariantCulture);
-                var name = v.ToString()!;
-                var field = typeof(TEnum).GetField(name);
-                var attr = field?.GetCustomAttribute<JsonPropertyNameAttribute>();
-                if (attr is not null) name = attr.Name;
-
-                _cache[valInt - _min] = Encoding.UTF8.GetBytes(name);
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ReadOnlySpan<byte> GetName(TEnum value)
-        {
-            int valInt;
-            if (Unsafe.SizeOf<TEnum>() == 1) valInt = Unsafe.As<TEnum, byte>(ref value);
-            else if (Unsafe.SizeOf<TEnum>() == 2) valInt = (int)Unsafe.As<TEnum, short>(ref value);
-            else valInt = Unsafe.As<TEnum, int>(ref value);
-
-            if (valInt < _min || valInt > _max) return default;
-            return _cache[valInt - _min];
-        }
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void WriteNestedObject<TVal>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TVal value)
     {
@@ -553,34 +534,41 @@ internal static class PushulatorHelper
         JsonPushulator.Push(value, writer);
     }
 
-    public static void WriteCollection<TColl, TItem>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TColl value) where TColl : IEnumerable<TItem>
+    public static void WriteCollection<TColl, TItem>(Utf8JsonWriter writer, ReadOnlySpan<byte> name, TColl value, bool stringOnly) where TColl : IEnumerable<TItem>
     {
-        if (value is null) { writer.WriteNull(name); return; }
-        writer.WriteStartArray(name);
+        writer.WritePropertyName(name);
+        WriteCollectionValue<TColl, TItem>(writer, value, stringOnly);
+    }
+
+    /// <summary>Writes prepared collection elements through their shared enum codec where applicable.</summary>
+    public static void WriteCollectionValue<TColl, TItem>(Utf8JsonWriter writer, TColl value, bool stringOnly) where TColl : IEnumerable<TItem>
+    {
+        if (value is null) { writer.WriteNullValue(); return; }
+        writer.WriteStartArray();
         if (value is FastList<TItem> fastList)
         {
-            for (int i = 0; i < fastList.Count; i++)
-            {
-                WriteItem(fastList[i], writer);
-            }
+            for (int i = 0; i < fastList.Count; i++) WriteItem(fastList[i], writer, stringOnly);
+        }
+        else if (typeof(TItem).IsEnum && value is List<TItem> enumList)
+        {
+            // Avoid interface enumerator boxing on the supported enum List path.
+            for (int i = 0; i < enumList.Count; i++) WriteItem(enumList[i], writer, stringOnly);
         }
         else
         {
-            foreach (var item in value)
-            {
-                WriteItem(item, writer);
-            }
+            foreach (var item in value) WriteItem(item, writer, stringOnly);
         }
         writer.WriteEndArray();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void WriteItem<TItem>(in TItem item, Utf8JsonWriter writer)
+    private static void WriteItem<TItem>(in TItem item, Utf8JsonWriter writer, bool stringOnly)
     {
         if (item is null) { writer.WriteNullValue(); return; }
 
         var type = typeof(TItem);
-        if (type == typeof(double)) writer.WriteNumberValue((double)(object)item);
+        if (type.IsEnum) EnumDispatch<TItem>.Write(writer, item, stringOnly);
+        else if (type == typeof(double)) writer.WriteNumberValue((double)(object)item);
         else if (type == typeof(decimal)) writer.WriteNumberValue((decimal)(object)item);
         else if (type == typeof(long)) writer.WriteNumberValue((long)(object)item);
         else if (type == typeof(int)) writer.WriteNumberValue((int)(object)item);

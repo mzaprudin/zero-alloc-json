@@ -15,9 +15,15 @@
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulator.cs": {
       "baseSha256": "bbbb8f67838ad13eb50df39ed3b1eba818fa4024f8a5ef44b3f29f558db09065",
-      "sha256": "71dc4281605b32970a819750fe9c2212d4a29da8350e7143a92d7c4ba2f200c0",
-      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
-      "reference": "fixed-string-safety.md"
+      "sha256": "73774cc289beacb361d6928b275d10440b52b4dcacf8e3e3fad73b1b914cc2b0",
+      "reason": "A1: preserve fixed-string owner lifetimes; A2: full-width checked enum conversion, bounded declared-name cache and shared property/collection dispatch.",
+      "reference": "enum-safety.md"
+    },
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": {
+      "baseSha256": "628938bd147a75a7707e0612ce125dbba9588762eb7cae9d81022fd5a37f3a07",
+      "sha256": "278f65e304989cec458c18b047dd39bbf779f1f6027f305bed68346455250848",
+      "reason": "A2: full-width checked enum parsing with decoded strings, explicit errors and shared property/collection dispatch.",
+      "reference": "enum-safety.md"
     }
   }
 }
