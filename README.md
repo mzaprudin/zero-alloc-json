@@ -92,6 +92,10 @@ The historical tables above predate the [A3 default resource guards](docs/json-r
 
 A [bounded-input follow-up](results/a3-bounded-input/20261204T123329Z/README.md) measures the same three cases after omitting checks already implied by the supplied length and configured reader limits; all 15 samples, including the unstable Trade run, are retained.
 
+A4 adds [finite interner retention and owner-controlled FastList growth](docs/retention-limits.md), including fixed storage and deep reset of previously used elements.
+
+The [single A4 comparison](results/a4-retention/20261204T185656Z/README.md) retains all samples: Trade +0.21%, complete Gate array -2.91%, new-string insertion including amortized cache construction +19.04%. After saturation A4 returns an uncached string (80 B/op); the old interner retained it and subsequent calls hit.
+
 Allocated memory is managed bytes per operation; routing is normalized per message. Error is the half-width of the 99.9% confidence interval. Speedup is the corresponding standard mean divided by the method mean.
 
 [Raw reports and samples](results/local/20261110T182522Z/bdn/results/) · [Workloads and reproduction](docs/benchmark-methodology.md)

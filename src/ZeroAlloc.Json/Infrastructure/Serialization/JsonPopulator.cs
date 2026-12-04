@@ -401,7 +401,7 @@ internal static class JsonPopulator<T>
             while (context.Read(ref reader) && reader.TokenType != JsonTokenType.EndArray)
             {
                 context.CheckCollectionAppend(list.Count);
-                if (list.Count == list.Capacity) JsonReadLimits.CheckedGrowthCapacity(list.Capacity);
+                list.CheckCanAppend();
                 if (typeof(TItem).IsEnum) list.Add(itemParser!(ref reader, interner, ref context));
                 else
                 {
@@ -580,7 +580,7 @@ internal static class JsonPopulator<T>
             while (context.Read(ref reader) && reader.TokenType != JsonTokenType.EndArray)
             {
                 context.CheckCollectionAppend(list.Count);
-                if (list.Count == list.Capacity) JsonReadLimits.CheckedGrowthCapacity(list.Capacity);
+                list.CheckCanAppend();
                 if (typeof(TItem).IsEnum) list.Add(itemParser!(ref reader, interner, ref context));
                 else
                 {

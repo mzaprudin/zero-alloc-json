@@ -3,6 +3,7 @@
 
 using System.Collections;
 using System.Runtime.CompilerServices;
+using System.Reflection;
 
 namespace GapSonar.Core.Shared.Infrastructure.Collections;
 
@@ -23,13 +24,23 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
 {
     private T[] _items;
     private T[]? _initialRefs; // Tracking for integrity checks
+    private const int DefaultMaxCapacity = 4096;
     private int _count;
+    private int _usedExtent;
     private readonly Func<T>? _factory;
+    private delegate void ResetItem(ref T item);
+    private static readonly ResetItem? ItemResetter = CreateItemResetter();
 
     /// <summary>
-    /// Gets the fixed capacity of the list.
+    /// Gets the currently allocated capacity of the list.
     /// </summary>
     public int Capacity => _items.Length;
+
+    /// <summary>Maximum allocated capacity permitted by this list's owner.</summary>
+    public int MaxCapacity { get; }
+
+    /// <summary>Whether additions may allocate beyond the initially prepared capacity.</summary>
+    public bool AllowGrowth { get; }
 
     public int Count => _count;
 
@@ -38,28 +49,31 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
     /// <summary>
     /// Initializes a new instance of the <see cref="FastList{T}"/> class.
     /// </summary>
-    /// <param name="capacity">Fixed capacity.</param>
-    /// <param name="factory">Optional factory to pre-populate items (for classes). If null, uses new T() or default.</param>
+    /// <param name="capacity">Initial allocated capacity.</param>
+    /// <param name="factory">Optional factory for pre-populated class elements.</param>
     public FastList(int capacity, Func<T>? factory = null)
+        : this(capacity, Math.Max(capacity, DefaultMaxCapacity), allowGrowth: true, factory)
     {
-        if (capacity < 0) throw new ArgumentOutOfRangeException(nameof(capacity));
-        _items = new T[capacity];
-        _count = 0;
-        _factory = factory;
-
-        bool isClass = !typeof(T).IsValueType;
-        bool isString = typeof(T) == typeof(string);
-
-        // We track initial references for classes, except strings (which are immutable but often replaced)
-        if (isClass && !isString) _initialRefs = new T[capacity];
-
-        if (isClass)
-        {
-            Preallocate(0, capacity);
-        }
     }
 
-    private void Preallocate(int start, int end)
+    /// <summary>Creates storage with an explicit finite limit and optional growth.</summary>
+    /// <param name="capacity">Initial capacity, between zero and maxCapacity.</param>
+    /// <param name="maxCapacity">Maximum capacity, between zero and Array.MaxLength.</param>
+    /// <param name="allowGrowth">False prohibits allocations after construction.</param>
+    /// <param name="factory">Optional factory for class elements, invoked before publishing growth.</param>
+    public FastList(int capacity, int maxCapacity, bool allowGrowth, Func<T>? factory = null)
+    {
+        if (maxCapacity < 0 || maxCapacity > Array.MaxLength) throw new ArgumentOutOfRangeException(nameof(maxCapacity));
+        if (capacity < 0 || capacity > maxCapacity) throw new ArgumentOutOfRangeException(nameof(capacity));
+        MaxCapacity = maxCapacity;
+        AllowGrowth = allowGrowth;
+        _factory = factory;
+        _items = new T[capacity];
+        if (!typeof(T).IsValueType && typeof(T) != typeof(string)) _initialRefs = new T[capacity];
+        if (!typeof(T).IsValueType) Preallocate(_items, _initialRefs, 0, capacity);
+    }
+
+    private void Preallocate(T[] items, T[]? initialRefs, int start, int end)
     {
         bool isString = typeof(T) == typeof(string);
         for (int i = start; i < end; i++)
@@ -67,9 +81,8 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
             T item = isString
                 ? (T)(object)string.Empty
                 : (_factory is not null ? _factory() : Activator.CreateInstance<T>()!);
-
-            _items[i] = item;
-            _initialRefs?[i] = item;
+            items[i] = item;
+            if (initialRefs is not null) initialRefs[i] = item;
         }
     }
 
@@ -123,7 +136,7 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
     /// <summary>
     /// Advances the count and returns a reference to the next slot in the pre-allocated array.
     /// This is the primary method for zero-allocation parsing.
-    /// If capacity is exceeded, it performs an emergency expansion (breaking zero-allocation).
+    /// Growth allocates only when permitted by AllowGrowth and MaxCapacity.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref T AddAndGetRef()
@@ -134,12 +147,13 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
             Expand();
         }
         _count = index + 1;
+        if (_count > _usedExtent) _usedExtent = _count;
         return ref _items[index];
     }
 
     /// <summary>
     /// Adds an item to the list. For reference types, consider using AddAndGetRef() to avoid creating new instances externally.
-    /// If capacity is exceeded, it performs an emergency expansion (breaking zero-allocation).
+    /// Growth allocates only when permitted by AllowGrowth and MaxCapacity.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Add(T item)
@@ -151,31 +165,41 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
         }
         _items[index] = item;
         _count = index + 1;
+        if (_count > _usedExtent) _usedExtent = _count;
+    }
+
+    /// <summary>Rejects forbidden growth before the parser materializes the next element.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void CheckCanAppend()
+    {
+        if (_count == _items.Length) GetGrowthCapacity();
+    }
+
+    private int GetGrowthCapacity()
+    {
+        int capacity = _items.Length;
+        if (!AllowGrowth || capacity >= MaxCapacity) ThrowCapacityExceeded();
+        return (int)Math.Min(capacity == 0 ? 4L : (long)capacity * 2, MaxCapacity);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Expand()
     {
         int oldCapacity = _items.Length;
-        int newCapacity = oldCapacity == 0 ? 4 : oldCapacity * 2;
-
-        Console.Error.WriteLine($"[CRITICAL] FastList<{typeof(T).Name}> capacity exceeded! Emergency expansion from {oldCapacity} to {newCapacity}. This breaks zero-allocation guarantees.");
-
+        int newCapacity = GetGrowthCapacity();
         T[] newItems = new T[newCapacity];
         Array.Copy(_items, newItems, oldCapacity);
-        _items = newItems;
-
+        T[]? newInitialRefs = null;
         if (_initialRefs is not null)
         {
-            T[] newInitialRefs = new T[newCapacity];
+            newInitialRefs = new T[newCapacity];
             Array.Copy(_initialRefs, newInitialRefs, oldCapacity);
-            _initialRefs = newInitialRefs;
         }
+        if (!typeof(T).IsValueType) Preallocate(newItems, newInitialRefs, oldCapacity, newCapacity);
 
-        if (!typeof(T).IsValueType)
-        {
-            Preallocate(oldCapacity, newCapacity);
-        }
+        // All allocation and user factory calls have succeeded. Publish the new storage together.
+        _items = newItems;
+        _initialRefs = newInitialRefs;
     }
 
     /// <summary>
@@ -191,22 +215,33 @@ public sealed class FastList<T> : IList<T>, IReadOnlyList<T>
     }
 
     /// <summary>
-    /// Clears the list and optionally resets each item if it implements IFastResettable.
-    /// Use this when starting a new population cycle to ensure clean state.
+    /// Clears Count and optionally resets every slot used since the previous successful deep reset.
+    /// IFastResettable class instances are preserved; structures are reset by reference in storage.
+    /// A failed item reset leaves Count and the used range available for a retry.
     /// </summary>
     public void Reset(bool deepReset = false)
     {
-        if (deepReset && typeof(IFastResettable).IsAssignableFrom(typeof(T)))
+        if (deepReset)
         {
-            // Reset state of all potentially used items (up to previous count or capacity?)
-            // Usually enough to reset up to _count, but if we want total safety, maybe capacity.
-            // Resetting only _count is faster.
-            for (int i = 0; i < _count; i++)
+            if (ItemResetter is not null)
             {
-                ((IFastResettable?)_items[i])?.Reset();
+                for (int i = 0; i < _usedExtent; i++) ItemResetter(ref _items[i]);
             }
+            _usedExtent = 0;
         }
         _count = 0;
+    }
+
+    private static ResetItem? CreateItemResetter()
+    {
+        if (!typeof(IFastResettable).IsAssignableFrom(typeof(T))) return null;
+        return typeof(FastList<T>).GetMethod(nameof(ResetConstrained), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(typeof(T)).CreateDelegate<ResetItem>();
+    }
+
+    private static void ResetConstrained<TItem>(ref TItem item) where TItem : IFastResettable
+    {
+        if (item is not null) item.Reset();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

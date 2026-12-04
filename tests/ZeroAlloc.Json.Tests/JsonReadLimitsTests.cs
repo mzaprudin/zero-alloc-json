@@ -24,9 +24,6 @@ public sealed class JsonReadLimitsTests
         Assert.Equal(4096, JsonReadLimits.Default.CheckTokenLength(4096));
         Assert.ThrowsAny<JsonException>(() => JsonReadLimits.Default.CheckTokenLength(4097));
         Assert.ThrowsAny<JsonException>(() => JsonReadLimits.Default.CheckTokenLength((long)int.MaxValue + 1));
-        Assert.Equal(4, JsonReadLimits.CheckedGrowthCapacity(0));
-        Assert.Equal(int.MaxValue - 1, JsonReadLimits.CheckedGrowthCapacity(int.MaxValue / 2));
-        Assert.ThrowsAny<JsonException>(() => JsonReadLimits.CheckedGrowthCapacity(int.MaxValue / 2 + 1));
     }
 
     [Fact]

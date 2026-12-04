@@ -21,15 +21,15 @@
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": {
       "baseSha256": "628938bd147a75a7707e0612ce125dbba9588762eb7cae9d81022fd5a37f3a07",
-      "sha256": "171a0061793ff4d3efb71c66b57b72dcbbd0778ac028ad24d008535030a540b0",
-      "reason": "A2: full-width enum parsing; A3: single-value resource context, finite input/token/depth/array budgets, checked buffer lengths and local pooled buffers.",
-      "reference": "json-read-limits.md"
+      "sha256": "15255ab34940faccc17dc58bd40e6a7bce0806c4b06ad6708b0d2d3dda0575ad",
+      "reason": "A2: full-width enum parsing; A3: single-value resource context, finite input/token/depth/array budgets, checked buffer lengths and local pooled buffers. A4: finite interner retention and collection-owned growth policy.",
+      "reference": "retention-limits.md"
     },
     "src/ZeroAlloc.Json/SharedKernel/Shared.cs": {
       "baseSha256": "e72c55db8a16b1568ffd6d52bcfee75280a0a578936a9c45fb2b1a3c3dd5305b",
-      "sha256": "8e3abb2f391f2605ce923751fa9ae76f439f2ccaee4944612a1f0fde9ac15912",
-      "reason": "A3: bound standalone UTF-8/timestamp decoding and temporary character storage; propagate explicit budgets.",
-      "reference": "json-read-limits.md"
+      "sha256": "f7f1da1e90c592def77ab7621f6052b64621c8885d9f3876543fcbb4d54f3860",
+      "reason": "A3: bound standalone UTF-8/timestamp decoding and temporary character storage; propagate explicit budgets. A4: finite interner retention and collection-owned growth policy.",
+      "reference": "retention-limits.md"
     },
     "src/ZeroAlloc.Json/SharedKernel/SymbolId.cs": {
       "baseSha256": "9cff8ec23ce6eac53f816a61311d7cc0947119df415fcf47650f1c1329cb968d",
@@ -48,6 +48,12 @@
       "sha256": "f0b02181a412ffaa446d4af68582cc7e5175e93e084f707efb25b110b35be692",
       "reason": "A3/F5: bound temporary symbol-normalization storage in the imported router demonstration; narrowly authorized benchmark amendment.",
       "reference": "json-read-limits.md"
+    },
+    "src/ZeroAlloc.Json/Infrastructure/Collections/FastList.cs": {
+      "baseSha256": "a9528e08e05b48f675f0155cfea228fb2e0b7ab7596db5d228eea7ab35fc1566",
+      "sha256": "306142e34914a828e9cfd775655388a61c8b813c69cdcaf4d1c9265559d1db12",
+      "reason": "A4: finite owner-controlled growth, failure-safe storage publication and ref-based reset of the previously used extent.",
+      "reference": "retention-limits.md"
     }
   }
 }

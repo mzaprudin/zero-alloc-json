@@ -55,10 +55,4 @@ public sealed class JsonReadLimits
         return checked((int)length);
     }
 
-    /// <summary>Checks the existing FastList doubling rule before parser-driven growth.</summary>
-    internal static int CheckedGrowthCapacity(int capacity)
-    {
-        if (capacity < 0) throw new JsonException("Collection capacity cannot be negative.");
-        return CheckedLength(capacity == 0 ? 4 : (long)capacity * 2);
-    }
 }
