@@ -3,21 +3,35 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GapSonar.Core.Shared;
+using GapSonar.Core.Shared.Infrastructure.Serialization;
 
 namespace RouterBenchmark;
 
-/// <summary>Original Utf8JsonReader symbol extraction baseline.</summary>
-public sealed class JsonMessageRouter(SymbolLookup symbolLookup) : IMessageRouter<int>
+/// <summary>Original symbol extraction with a bounded resource scan before extraction.</summary>
+public sealed class JsonMessageRouter : IMessageRouter<int>
 {
-    private readonly SymbolLookup _symbolLookup = symbolLookup;
+    private readonly SymbolLookup _symbolLookup;
+    private readonly JsonReadLimits _limits;
 
-    /// <summary>Extracts a symbol using the original measured algorithm.</summary>
+    /// <summary>Uses the shared finite defaults while preserving the original constructor.</summary>
+    public JsonMessageRouter(SymbolLookup symbolLookup) : this(symbolLookup, JsonReadLimits.Default) { }
+
+    /// <summary>Creates a router with explicit immutable resource budgets.</summary>
+    public JsonMessageRouter(SymbolLookup symbolLookup, JsonReadLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(symbolLookup);
+        ArgumentNullException.ThrowIfNull(limits);
+        _symbolLookup = symbolLookup;
+        _limits = limits;
+    }
+
+    /// <summary>Checks resources for the first root value, then uses the original extraction algorithm.</summary>
     public bool Route(ReadOnlySequence<byte> message, out SymbolId symbolId, out int context)
     {
         symbolId = default;
         context = 0;
-        var reader = new Utf8JsonReader(message);
-
+        if (!RouterResources.Validate(message, _limits)) return false;
+        var reader = new Utf8JsonReader(message, new JsonReaderOptions { MaxDepth = _limits.MaxDepth });
         try
         {
             while (reader.Read())
@@ -26,105 +40,148 @@ public sealed class JsonMessageRouter(SymbolLookup symbolLookup) : IMessageRoute
                 {
                     if (reader.Read() && reader.TokenType == JsonTokenType.String)
                     {
+                        _limits.CheckTokenLength(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length);
+                        // Sequence/escape extraction semantics are deliberately left to A7.
                         return _symbolLookup(reader.ValueSpan, out symbolId);
                     }
                 }
             }
         }
-        catch (JsonException)
-        {
-            // Ignore malformed JSON or partial frames
-        }
-
+        catch (JsonException) { }
         return false;
     }
 }
 
-/// <summary>Original generated-regex symbol extraction baseline.</summary>
-public sealed partial class RegexMessageRouter(SymbolLookup symbolLookup) : IMessageRouter<int>
+/// <summary>Original generated-regex extraction, with bounded input and temporary buffers.</summary>
+public sealed partial class RegexMessageRouter : IMessageRouter<int>
 {
-    private readonly SymbolLookup _symbolLookup = symbolLookup;
+    private readonly SymbolLookup _symbolLookup;
+    private readonly JsonReadLimits _limits;
 
-    // Use a slightly different regex optimized for EnumerateMatches (no capturing groups needed, just match the whole value)
-    // We match "symbol":"VALUE" and then manually slice the value
+    /// <summary>Uses the shared finite defaults while preserving the original constructor.</summary>
+    public RegexMessageRouter(SymbolLookup symbolLookup) : this(symbolLookup, JsonReadLimits.Default) { }
+
+    /// <summary>Creates a router with explicit immutable resource budgets.</summary>
+    public RegexMessageRouter(SymbolLookup symbolLookup, JsonReadLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(symbolLookup);
+        ArgumentNullException.ThrowIfNull(limits);
+        _symbolLookup = symbolLookup;
+        _limits = limits;
+    }
+
     [GeneratedRegex("\"symbol\":\"[^\"]+\"")]
     private static partial Regex SymbolRegex();
 
-    /// <summary>Extracts a symbol using the original measured algorithm.</summary>
+    /// <summary>Checks resources before copying/decoding; historical UTF-16/byte index assumptions remain.</summary>
     public bool Route(ReadOnlySequence<byte> message, out SymbolId symbolId, out int context)
     {
         symbolId = default;
         context = 0;
-        ReadOnlySpan<byte> byteSpan = message.IsSingleSegment ? message.FirstSpan : message.ToArray();
-
-        // Stack allocate chars for Regex (Zero Heap Alloc)
-        int maxCharCount = Encoding.UTF8.GetMaxCharCount(byteSpan.Length);
-        Span<char> charSpan = stackalloc char[maxCharCount];
-        int charCount = Encoding.UTF8.GetChars(byteSpan, charSpan);
-        ReadOnlySpan<char> chars = charSpan[..charCount];
-
-        // Zero-Allocation Regex Search
-        foreach (var match in SymbolRegex().EnumerateMatches(chars))
+        if (!RouterResources.Validate(message, _limits)) return false;
+        byte[]? byteRental = null;
+        char[]? charRental = null;
+        try
         {
-            // match.Index and match.Length refer to the whole match: "symbol":"BTC_USDT"
-            // We know "symbol":" is 10 chars long
-            const int SYMBOL_VALUE_OFFSET = 10;
-            int valueStart = match.Index + SYMBOL_VALUE_OFFSET;
-            const int SYMBOL_MATCH_OVERHEAD = 11;
-            int valueLength = match.Length - SYMBOL_MATCH_OVERHEAD; // -10 for prefix, -1 for closing quote "
-
-            if (valueLength > 0)
+            ReadOnlySpan<byte> bytes = RouterResources.Contiguous(message, _limits, out byteRental);
+            const int CharacterCapacity = JsonReadLimits.StackBufferBytes / sizeof(char);
+            Span<char> buffer = bytes.Length <= CharacterCapacity
+                ? stackalloc char[CharacterCapacity]
+                : (charRental = ArrayPool<char>.Shared.Rent(bytes.Length));
+            int written = Encoding.UTF8.GetChars(bytes, buffer);
+            ReadOnlySpan<char> chars = buffer[..written];
+            foreach (var match in SymbolRegex().EnumerateMatches(chars))
             {
-                // Map char indices back to byte indices (Assumes ASCII-compatible for these control chars, which is true for JSON)
-                // Since we are looking up in a dictionary that supports AlternateLookup<Span<char>>,
-                // we can just use the char span directly!
-
-                // IMPORTANT: AbstractExchange lookup expects Span<char> anyway.
-                // But the interface requires us to pass something that the delegate can handle.
-                // Our delegate setup in Benchmark:
-                // (ReadOnlySpan<byte> bytes, out SymbolId id) => ... Encoding.UTF8.GetChars ...
-
-                // This is tricky. The Router interface takes Bytes. The Delegate takes Bytes.
-                // But Regex works on Chars.
-
-                // OPTIMIZATION: We can skip the delegate's internal decoding if we already have chars.
-                // But for fair comparison with the Interface contract, we must provide bytes to the delegate.
-                // Luckily, for ASCII/UTF8 JSON "symbol":"...", byte index == char index mostly.
-                // Let's assume 1-to-1 mapping for the indices found by Regex to slice the original ByteSpan.
-
-                return _symbolLookup(byteSpan.Slice(valueStart, valueLength), out symbolId);
+                const int SymbolValueOffset = 10;
+                const int SymbolMatchOverhead = 11;
+                int valueStart = checked(match.Index + SymbolValueOffset);
+                int valueLength = match.Length - SymbolMatchOverhead;
+                if (valueLength > 0)
+                {
+                    _limits.CheckTokenLength(Encoding.UTF8.GetByteCount(chars.Slice(valueStart, valueLength)));
+                    return _symbolLookup(bytes.Slice(valueStart, valueLength), out symbolId);
+                }
             }
         }
-
+        catch (JsonException) { }
+        finally
+        {
+            if (charRental is not null) ArrayPool<char>.Shared.Return(charRental);
+            if (byteRental is not null) ArrayPool<byte>.Shared.Return(byteRental);
+        }
         return false;
     }
 }
 
-/// <summary>Original Span.IndexOf extraction of compact ASCII symbol fields.</summary>
-public sealed class CustomMessageRouter(SymbolLookup symbolLookup) : IMessageRouter<int>
+/// <summary>Original compact-ASCII Span.IndexOf extraction with bounded resource use.</summary>
+public sealed class CustomMessageRouter : IMessageRouter<int>
 {
     private static readonly byte[] SYMBOL_MARKER = "\"symbol\":\""u8.ToArray();
-    private readonly SymbolLookup _symbolLookup = symbolLookup;
+    private readonly SymbolLookup _symbolLookup;
+    private readonly JsonReadLimits _limits;
 
-    /// <summary>Extracts a symbol using the original measured algorithm.</summary>
+    /// <summary>Uses the shared finite defaults while preserving the original constructor.</summary>
+    public CustomMessageRouter(SymbolLookup symbolLookup) : this(symbolLookup, JsonReadLimits.Default) { }
+
+    /// <summary>Creates a router with explicit immutable resource budgets.</summary>
+    public CustomMessageRouter(SymbolLookup symbolLookup, JsonReadLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(symbolLookup);
+        ArgumentNullException.ThrowIfNull(limits);
+        _symbolLookup = symbolLookup;
+        _limits = limits;
+    }
+
+    /// <summary>Checks resources before raw extraction; root/path/escaping semantics remain historical.</summary>
     public bool Route(ReadOnlySequence<byte> message, out SymbolId symbolId, out int context)
     {
-        ReadOnlySpan<byte> span = message.IsSingleSegment ? message.FirstSpan : message.ToArray();
+        symbolId = default;
         context = 0;
-
-        int idx = span.IndexOf(SYMBOL_MARKER);
-        if (idx >= 0)
+        if (!RouterResources.Validate(message, _limits)) return false;
+        byte[]? rental = null;
+        try
         {
-            int valueStart = idx + SYMBOL_MARKER.Length;
-            var remaining = span[valueStart..];
-            int endIdx = remaining.IndexOf((byte)'"');
-            if (endIdx >= 0)
+            ReadOnlySpan<byte> span = RouterResources.Contiguous(message, _limits, out rental);
+            int index = span.IndexOf(SYMBOL_MARKER);
+            if (index >= 0)
             {
-                return _symbolLookup(remaining[..endIdx], out symbolId);
+                int valueStart = checked(index + SYMBOL_MARKER.Length);
+                var remaining = span[valueStart..];
+                int endIndex = remaining.IndexOf((byte)'"');
+                if (endIndex >= 0)
+                {
+                    _limits.CheckTokenLength(endIndex);
+                    return _symbolLookup(remaining[..endIndex], out symbolId);
+                }
             }
         }
-
-        symbolId = default;
+        catch (JsonException) { }
+        finally { if (rental is not null) ArrayPool<byte>.Shared.Return(rental); }
         return false;
+    }
+}
+
+/// <summary>Resource-only scan: it does not promise A7 symbol-path or complete-tail validation.</summary>
+internal static class RouterResources
+{
+    internal static bool Validate(ReadOnlySequence<byte> message, JsonReadLimits limits)
+    {
+        try
+        {
+            JsonPopulator.ValidateValue(message, limits);
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    internal static ReadOnlySpan<byte> Contiguous(ReadOnlySequence<byte> message, JsonReadLimits limits, out byte[]? rental)
+    {
+        rental = null;
+        limits.CheckMessageLength(message.Length);
+        int length = JsonReadLimits.CheckedLength(message.Length);
+        if (message.IsSingleSegment) return message.FirstSpan;
+        rental = ArrayPool<byte>.Shared.Rent(length);
+        message.CopyTo(rental.AsSpan(0, length));
+        return rental.AsSpan(0, length);
     }
 }

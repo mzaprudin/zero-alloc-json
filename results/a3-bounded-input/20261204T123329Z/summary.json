@@ -1,0 +1,243 @@
+{
+  "scope": "One bounded A3 refinement before/after pass, three unchanged existing cases; all15 samples/DontRemove; no extra candidates or statistical gate.",
+  "base_revision": "f172fbbacb0313b0d0b1b70f07b64d2264a4c1c1",
+  "baseline": "Uncommitted validated A3 with default guards, before known-input deductions; not the f172 no-guards code. Reused previous A3 after-source after byte-equality checks of src/benchmarks/fixtures.",
+  "date": "2026-12-04",
+  "settings": {
+    "warmup_count": 5,
+    "iteration_count": 15,
+    "iteration_time_ms": 500,
+    "launch_count": 1,
+    "logical_cpu": 12,
+    "outliers": "DontRemove",
+    "phase_order": [
+      "before",
+      "after"
+    ],
+    "case_order": [
+      "Trade reused/interned",
+      "Large reused/interned",
+      "Original compact-ASCII Span router"
+    ]
+  },
+  "runtime_changed": [
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs",
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonReadContext.cs"
+  ],
+  "runtime_sha256": {
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": {
+      "before": "40e56106cc3640777d96ee473b17f3a1d5ea52f4d76740fe18ed075fe4e896b0",
+      "after": "171a0061793ff4d3efb71c66b57b72dcbbd0778ac028ad24d008535030a540b0"
+    },
+    "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonReadContext.cs": {
+      "before": "270f3b9fc54c5d9b84e1edb52b059c0f58669ff266eb1e95a7167c5bfa1a4237",
+      "after": "fda1a8eaa46b0a91b69bbbc5c6c8a3363dc556cf2be3f7841016953b8498e285"
+    }
+  },
+  "rows": [
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.JsonParsingBenchmarks.PopulatorReusedInterned",
+      "before": {
+        "type": "JsonParsingBenchmarks",
+        "method": "PopulatorReusedInterned",
+        "mean_ns": 571.6121192419755,
+        "median_ns": 565.2266827096728,
+        "min_ns": 559.750322816586,
+        "max_ns": 606.1890181409376,
+        "early5_mean_ns": 571.0872069818681,
+        "late5_mean_ns": 569.2405622426497,
+        "ordered_result_ns": [
+          564.3254770010113,
+          564.9988475673625,
+          566.3795713537528,
+          571.2204227768548,
+          588.511716210359,
+          574.1458103825038,
+          606.1890181409376,
+          565.2266827096728,
+          565.5509790598136,
+          561.4304522141155,
+          559.750322816586,
+          564.7492787419634,
+          563.5588553330203,
+          594.9016876760818,
+          563.2426666455971
+        ],
+        "bytes_per_op": 0
+      },
+      "after": {
+        "type": "JsonParsingBenchmarks",
+        "method": "PopulatorReusedInterned",
+        "mean_ns": 838.3759877994178,
+        "median_ns": 540.1476848742631,
+        "min_ns": 513.9670453697486,
+        "max_ns": 1453.7053158346391,
+        "early5_mean_ns": 1420.4669716812177,
+        "late5_mean_ns": 531.7372565480188,
+        "ordered_result_ns": [
+          1442.6893935154094,
+          1453.7053158346391,
+          1443.0647899410492,
+          1428.0213836653982,
+          1334.8539754495932,
+          721.967325199612,
+          515.4098621371539,
+          527.4495606671144,
+          523.5254785090665,
+          526.2664493321394,
+          516.6571244683232,
+          513.9670453697486,
+          568.6802011043952,
+          519.234226923364,
+          540.1476848742631
+        ],
+        "bytes_per_op": 0
+      },
+      "mean_delta_percent": 46.66868661063421,
+      "median_delta_percent": -4.436980525261491
+    },
+    {
+      "name": "GapSonar.TransportLab.Benchmarks.LargeJsonParsingBenchmarks.PopulatorReusedInterned",
+      "before": {
+        "type": "LargeJsonParsingBenchmarks",
+        "method": "PopulatorReusedInterned",
+        "mean_ns": 2536.429446181542,
+        "median_ns": 2515.9533978315603,
+        "min_ns": 2502.3423160480793,
+        "max_ns": 2655.421871193048,
+        "early5_mean_ns": 2553.7950428409,
+        "late5_mean_ns": 2537.6486508162106,
+        "ordered_result_ns": [
+          2545.9330940875498,
+          2552.4033998619348,
+          2536.9072169658084,
+          2542.574108665638,
+          2591.1573946235685,
+          2513.599468041907,
+          2533.654770364655,
+          2513.1412125395923,
+          2514.823702590758,
+          2514.004070900674,
+          2515.9533978315603,
+          2502.3423160480793,
+          2508.1826271014374,
+          2655.421871193048,
+          2506.3430419069277
+        ],
+        "bytes_per_op": 0
+      },
+      "after": {
+        "type": "LargeJsonParsingBenchmarks",
+        "method": "PopulatorReusedInterned",
+        "mean_ns": 2222.908193527357,
+        "median_ns": 2205.1282454424745,
+        "min_ns": 2184.5924356742985,
+        "max_ns": 2404.362038415991,
+        "early5_mean_ns": 2201.224400254791,
+        "late5_mean_ns": 2258.726349763152,
+        "ordered_result_ns": [
+          2192.485320372497,
+          2194.676077029355,
+          2192.2951289205484,
+          2184.5924356742985,
+          2242.0730392772552,
+          2205.1282454424745,
+          2230.5162810414126,
+          2188.656200656714,
+          2207.190731985215,
+          2212.377693694825,
+          2232.234427707601,
+          2194.540257392521,
+          2203.6177353226153,
+          2258.877289977033,
+          2404.362038415991
+        ],
+        "bytes_per_op": 0
+      },
+      "mean_delta_percent": -12.360732254002738,
+      "median_delta_percent": -12.354169701910156
+    },
+    {
+      "name": "RouterBenchmark.RouterBenchmarks.Route10kMessages_Custom",
+      "before": {
+        "type": "RouterBenchmarks",
+        "method": "Route10kMessages_Custom",
+        "mean_ns": 387.58123374999997,
+        "median_ns": 387.56066875,
+        "min_ns": 385.91124375,
+        "max_ns": 390.26394375,
+        "early5_mean_ns": 387.6903225,
+        "late5_mean_ns": 388.16129875,
+        "ordered_result_ns": [
+          387.950525,
+          388.32466875,
+          387.74776875,
+          387.3471375,
+          387.0815125,
+          386.9028,
+          386.13479375,
+          385.91124375,
+          388.85009375,
+          386.66146875,
+          387.90550625,
+          388.4070125,
+          390.26394375,
+          387.56066875,
+          386.6693625
+        ],
+        "bytes_per_op": 0
+      },
+      "after": {
+        "type": "RouterBenchmarks",
+        "method": "Route10kMessages_Custom",
+        "mean_ns": 299.8514565277777,
+        "median_ns": 296.51806875,
+        "min_ns": 295.8298541666667,
+        "max_ns": 331.30589166666664,
+        "early5_mean_ns": 296.6121625,
+        "late5_mean_ns": 303.5908166666667,
+        "ordered_result_ns": [
+          296.01530833333334,
+          297.62964166666666,
+          296.39375,
+          296.51806875,
+          296.50404375,
+          308.27436666666665,
+          295.8298541666667,
+          299.08388333333335,
+          296.95090416666665,
+          296.61794375,
+          298.4713541666667,
+          296.26534166666664,
+          295.90568541666664,
+          331.30589166666664,
+          296.0058104166667
+        ],
+        "bytes_per_op": 0
+      },
+      "mean_delta_percent": -22.635197368407745,
+      "median_delta_percent": -23.491186629861026
+    }
+  ],
+  "inputs": {
+    "trade_bytes": 156,
+    "large_bytes": 1312,
+    "large_json_properties": 49,
+    "large_mapped_members": 9,
+    "router_messages_per_invocation": 10000,
+    "router_seed": 42,
+    "router_symbols": 5000,
+    "router_time_field": "Existing DateTimeOffset.UtcNow per generated message; timestamps differ between setups, generator and fixed-width format preserved."
+  },
+  "validation": {
+    "baseline": "Previous validated A3 after-source:133tests/57Dry/38Python, source/harness/fixtures verified byte-identical before editing; its successful logs copied into before archive.",
+    "locked_restore": "PASS attempt01; packages/build inputs unchanged by test-only correction",
+    "release_build": "PASS attempt02,0warnings/errors",
+    "tests_passed": 137,
+    "sample": "PASS155bytes",
+    "dry_cases": 57,
+    "python_tests_passed": 38,
+    "docs": "PASS8amendments",
+    "failed_attempt": "Attempt01 build failed only on protected RunningIndex setter in a new test helper; fixed inside derived Segment.Append. Production fingerprints unchanged; full logs retained."
+  }
+}

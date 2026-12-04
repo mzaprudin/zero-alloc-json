@@ -3,6 +3,7 @@
 import hashlib,importlib.util,json,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+AMENDABLE_ROUTER_BENCHMARK = 'benchmarks/ZeroAlloc.Json.Benchmarks/Original/RouterBenchmarks.cs'
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def load_source_amendments(root, provenance):
     """Accept only explicit, hash-pinned changes to imported library sources."""
@@ -16,7 +17,8 @@ def load_source_amendments(root, provenance):
     amendments = document['files']
     for relative, entry in amendments.items():
         parts = Path(relative).parts
-        if (not relative.startswith('src/') or '..' in parts or relative not in imported
+        if ((not relative.startswith('src/') and relative != AMENDABLE_ROUTER_BENCHMARK)
+                or '..' in parts or relative not in imported
                 or Path(relative).suffix != '.cs'):
             raise ValueError(f'Unsupported source amendment: {relative}')
         if entry.get('baseSha256') != imported[relative]:

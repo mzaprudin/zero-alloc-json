@@ -83,6 +83,30 @@ class SourceAmendmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             EVIDENCE.load_source_amendments(self.root, self.provenance)
 
+    def test_only_the_imported_router_benchmark_can_use_the_a3_exception(self):
+        allowed = 'benchmarks/ZeroAlloc.Json.Benchmarks/Original/RouterBenchmarks.cs'
+        for relative in (allowed,
+                         'benchmarks/ZeroAlloc.Json.Benchmarks/Original/Other.cs',
+                         'tests/Tests/RouterBenchmarks.cs',
+                         'fixtures/RouterBenchmarks.cs',
+                         'results/RouterBenchmarks.cs'):
+            with self.subTest(relative=relative):
+                self.relative = relative
+                self.path = self.root / relative
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_bytes(b'fixed')
+                self.provenance['files'][0]['destination'] = relative
+                self.record()
+                if relative == allowed:
+                    amendments = EVIDENCE.load_source_amendments(self.root, self.provenance)
+                    EVIDENCE.verify_source(self.root, relative, self.baseline, amendments)
+                    self.path.write_bytes(b'tampered')
+                    with self.assertRaises(ValueError):
+                        EVIDENCE.load_source_amendments(self.root, self.provenance)
+                else:
+                    with self.assertRaises(ValueError):
+                        EVIDENCE.load_source_amendments(self.root, self.provenance)
+
     def test_rationale_must_exist_inside_docs(self):
         for reference in ('missing.md', '../outside.md', 'source-amendments.json'):
             with self.subTest(reference=reference):

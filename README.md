@@ -88,6 +88,10 @@ These tables retain results for the pinned pre-A1 revision. Current code include
 
 A2 adds [checked full-width enum conversion and bounded naming caches](docs/enum-safety.md). The [separate A2 comparison](results/a2-enum/20261204T063815Z/README.md) retains supported-path timings, allocations and control checks before and after the change.
 
+The historical tables above predate the [A3 default resource guards](docs/json-read-limits.md). The [separate A3 comparison](results/a3-resource-limits/20261204T111733Z/README.md) records their added parsing and routing cost.
+
+A [bounded-input follow-up](results/a3-bounded-input/20261204T123329Z/README.md) measures the same three cases after omitting checks already implied by the supplied length and configured reader limits; all 15 samples, including the unstable Trade run, are retained.
+
 Allocated memory is managed bytes per operation; routing is normalized per message. Error is the half-width of the 99.9% confidence interval. Speedup is the corresponding standard mean divided by the method mean.
 
 [Raw reports and samples](results/local/20261110T182522Z/bdn/results/) · [Workloads and reproduction](docs/benchmark-methodology.md)

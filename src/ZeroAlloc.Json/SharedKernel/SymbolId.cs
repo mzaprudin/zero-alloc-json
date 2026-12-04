@@ -1,6 +1,8 @@
 #pragma warning disable MA0048
 
 using System.Runtime.CompilerServices;
+using System.Buffers;
+using GapSonar.Core.Shared.Infrastructure.Serialization;
 
 namespace GapSonar.Core.Shared;
 
@@ -29,22 +31,25 @@ public readonly record struct SymbolKey(string Base, string Quote)
     }
 
     public override string ToString()
+        => ToString(JsonReadLimits.Default);
+
+    /// <summary>Formats bounded Base/Quote parts; construction, hashing and caller-owned strings are unchanged.</summary>
+    public string ToString(JsonReadLimits limits)
     {
+        ArgumentNullException.ThrowIfNull(limits);
         if (Base is null || Quote is null) return "Unknown";
 
-        int len = Base.Length + 1 + Quote.Length;
-        // Use stack allocation for small strings to avoid GC pressure
-        Span<char> buffer = len <= 64 ? stackalloc char[len] : new char[len];
-
-        int written = 0;
-        Base.AsSpan().CopyTo(buffer);
-        written += Base.Length;
-
-        buffer[written++] = '-';
-
-        Quote.AsSpan().CopyTo(buffer[written..]);
-
-        return global::GapSonar.Core.Shared.Shared.GlobalInternDelegate(buffer);
+        int length = SymbolFormatting.GetLength(Base.Length, Quote.Length, 0, limits);
+        char[]? rental = null;
+        Span<char> buffer = length <= SymbolFormatting.StackCharacters
+            ? stackalloc char[SymbolFormatting.StackCharacters]
+            : (rental = ArrayPool<char>.Shared.Rent(length));
+        try
+        {
+            SymbolFormatting.Copy(Base, Quote, null, buffer);
+            return global::GapSonar.Core.Shared.Shared.GlobalInternDelegate(buffer[..length]);
+        }
+        finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -92,52 +97,45 @@ public readonly record struct SymbolId(
     // Строку создаём только когда нужно
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string GetNormalized(Func<ReadOnlySpan<char>, string> intern)
+        => GetNormalized(intern, JsonReadLimits.Default);
+
+    /// <summary>Normalizes bounded Base/Quote parts; NativeSymbol remains caller-owned and is not formatted.</summary>
+    public string GetNormalized(Func<ReadOnlySpan<char>, string> intern, JsonReadLimits limits)
     {
+        ArgumentNullException.ThrowIfNull(limits);
         if (Key.Base is null || Key.Quote is null) return "Unknown";
-
-        int totalLength = Key.Base.Length + 1 + Key.Quote.Length;
-        Span<char> buffer = stackalloc char[totalLength];
-
-        int pos = 0;
-        Key.Base.AsSpan().CopyTo(buffer);
-        pos += Key.Base.Length;
-        buffer[pos++] = '-';
-        Key.Quote.AsSpan().CopyTo(buffer[pos..]);
-
-        return intern(buffer);
+        return Format(null, intern, limits);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string GetFullSymbol(Func<ReadOnlySpan<char>, string> intern)
+        => GetFullSymbol(intern, JsonReadLimits.Default);
+
+    /// <summary>Formats bounded parts with the type suffix, preserving the caller's limits for Spot.</summary>
+    public string GetFullSymbol(Func<ReadOnlySpan<char>, string> intern, JsonReadLimits limits)
     {
+        ArgumentNullException.ThrowIfNull(limits);
         if (Key.Base is null || Key.Quote is null) return "Unknown";
 
         if (Type == SymbolType.Spot)
-            return GetNormalized(intern);
+            return GetNormalized(intern, limits);
+        SymbolFormatting.GetLength(Key.Base.Length, Key.Quote.Length, 0, limits);
+        return Format(GetTypeString(Type), intern, limits);
+    }
 
-        string typeStr = GetTypeString(Type);
-
-        // Base + '-' + Quote + '-' + Type
-        int totalLength = Key.Base.Length + 1 + Key.Quote.Length + 1 + typeStr.Length;
-
-        Span<char> buffer = totalLength <= 128
-            ? stackalloc char[totalLength]
-            : new char[totalLength];
-
-        int pos = 0;
-        Key.Base.AsSpan().CopyTo(buffer[pos..]);
-        pos += Key.Base.Length;
-
-        buffer[pos++] = '-';
-
-        Key.Quote.AsSpan().CopyTo(buffer[pos..]);
-        pos += Key.Quote.Length;
-
-        buffer[pos++] = '-';
-
-        typeStr.AsSpan().CopyTo(buffer[pos..]);
-
-        return intern(buffer);
+    private string Format(string? suffix, Func<ReadOnlySpan<char>, string> intern, JsonReadLimits limits)
+    {
+        int length = SymbolFormatting.GetLength(Key.Base.Length, Key.Quote.Length, suffix?.Length ?? 0, limits);
+        char[]? rental = null;
+        Span<char> buffer = length <= SymbolFormatting.StackCharacters
+            ? stackalloc char[SymbolFormatting.StackCharacters]
+            : (rental = ArrayPool<char>.Shared.Rent(length));
+        try
+        {
+            SymbolFormatting.Copy(Key.Base, Key.Quote, suffix, buffer);
+            return intern(buffer[..length]);
+        }
+        finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -153,4 +151,31 @@ public readonly record struct SymbolId(
     };
 
     // public override string ToString() => Type == SymbolType.Spot ? Normalized : string.Intern($"{Normalized}-{Type}");
+}
+
+/// <summary>Formatting-only guards; positional record constructors and hash computation retain their API.</summary>
+internal static class SymbolFormatting
+{
+    internal const int StackCharacters = JsonReadLimits.StackBufferBytes / sizeof(char);
+
+    internal static int GetLength(int baseLength, int quoteLength, int suffixLength, JsonReadLimits limits)
+    {
+        if (baseLength < 0 || baseLength > limits.MaxSymbolPartChars) throw new ArgumentOutOfRangeException(nameof(SymbolKey.Base));
+        if (quoteLength < 0 || quoteLength > limits.MaxSymbolPartChars) throw new ArgumentOutOfRangeException(nameof(SymbolKey.Quote));
+        if (suffixLength < 0) throw new ArgumentOutOfRangeException(nameof(suffixLength));
+        long length = (long)baseLength + 1 + quoteLength + (suffixLength == 0 ? 0L : 1L + suffixLength);
+        if (length > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(baseLength), "Combined symbol length exceeds a buffer length.");
+        return checked((int)length);
+    }
+
+    internal static void Copy(string baseAsset, string quoteAsset, string? suffix, Span<char> output)
+    {
+        baseAsset.AsSpan().CopyTo(output);
+        output[baseAsset.Length] = '-';
+        quoteAsset.AsSpan().CopyTo(output[(baseAsset.Length + 1)..]);
+        if (string.IsNullOrEmpty(suffix)) return;
+        int position = checked(baseAsset.Length + 1 + quoteAsset.Length);
+        output[position] = '-';
+        suffix.AsSpan().CopyTo(output[(position + 1)..]);
+    }
 }

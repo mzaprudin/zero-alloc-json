@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using GapSonar.Core.Shared.Infrastructure.Serialization;
 
 namespace GapSonar.Core.Shared;
 
@@ -13,8 +14,23 @@ public static class Shared
     public static readonly StringInternerDelegate GlobalInternDelegate = GlobalInterner.Intern;
     public static string? GetStringInterned(ref Utf8JsonReader reader) => AbstractParser.GetStringInterned(ref reader, GlobalInternDelegate);
 
+    /// <summary>Decodes a token with explicit resource budgets and the shared interner.</summary>
+    public static string? GetStringInterned(ref Utf8JsonReader reader, JsonReadLimits limits) => AbstractParser.GetStringInterned(ref reader, GlobalInternDelegate, limits);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static DateTime ParseHighPrecisionTimestamp(ReadOnlySpan<char> tsSpan)
+        => ParseHighPrecisionTimestamp(tsSpan, JsonReadLimits.Default);
+
+    /// <summary>Parses a caller-provided timestamp after checking its encoded UTF-8 size.</summary>
+    public static DateTime ParseHighPrecisionTimestamp(ReadOnlySpan<char> tsSpan, JsonReadLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        limits.CheckTokenLength(tsSpan.Length);
+        limits.CheckTokenLength(Encoding.UTF8.GetByteCount(tsSpan));
+        return ParseTimestampCharacters(tsSpan);
+    }
+
+    private static DateTime ParseTimestampCharacters(ReadOnlySpan<char> tsSpan)
     {
         if (tsSpan.IsEmpty) return default;
 
@@ -85,21 +101,27 @@ public static class Shared
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static DateTime ParseHighPrecisionTimestamp(ReadOnlySpan<byte> tsSpan)
+        => ParseHighPrecisionTimestamp(tsSpan, JsonReadLimits.Default);
+
+    /// <summary>Checks the raw byte budget before the existing short timestamp conversion.</summary>
+    public static DateTime ParseHighPrecisionTimestamp(ReadOnlySpan<byte> tsSpan, JsonReadLimits limits)
     {
-        // 1. Estimate char count (ASCII/UTF8)
-        int maxCharCount = Encoding.UTF8.GetMaxCharCount(tsSpan.Length);
-        if (maxCharCount > 128)
+        ArgumentNullException.ThrowIfNull(limits);
+        limits.CheckTokenLength(tsSpan.Length);
+        const int CharacterCapacity = JsonReadLimits.StackBufferBytes / sizeof(char);
+        // Preserve the previous GetMaxCharCount(length) <= 128 supported-input bound,
+        // without asking that API to add to an attacker-controlled Int32 length.
+        if (tsSpan.Length >= CharacterCapacity)
             return default;
 
-        // 2. Allocate on Stack (Zero Heap Alloc)
-        Span<char> chars = stackalloc char[maxCharCount];
+        Span<char> chars = stackalloc char[CharacterCapacity];
 
         // 3. Decode
         if (!Encoding.UTF8.TryGetChars(tsSpan, chars, out int actualChars))
             return default;
 
         // 4. Lookup using Span<char>
-        return ParseHighPrecisionTimestamp(chars[..actualChars]);
+        return ParseTimestampCharacters(chars[..actualChars]);
     }
 }
 
@@ -110,40 +132,43 @@ public static class AbstractParser
 {
     /// <summary>Decodes JSON escape sequences before consulting the optional interner.</summary>
     public static string? GetStringInterned(ref Utf8JsonReader reader, StringInternerDelegate? interner)
+        => GetStringInterned(ref reader, interner, JsonReadLimits.Default);
+
+    /// <summary>Checks the raw token before decoding; callback spans are borrowed only during the call.</summary>
+    public static string? GetStringInterned(ref Utf8JsonReader reader, StringInternerDelegate? interner, JsonReadLimits limits)
     {
+        ArgumentNullException.ThrowIfNull(limits);
+        int byteLength = limits.CheckTokenLength(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length);
         if (interner is null) return reader.GetString();
         if (reader.TokenType == JsonTokenType.Null) return null;
-        if (reader.ValueIsEscaped)
+        const int CharacterCapacity = JsonReadLimits.StackBufferBytes / sizeof(char);
+        char[]? rental = null;
+        // A complete UTF-8 token cannot decode into more UTF-16 code units than raw bytes.
+        Span<char> chars = byteLength <= CharacterCapacity
+            ? stackalloc char[CharacterCapacity]
+            : (rental = ArrayPool<char>.Shared.Rent(byteLength));
+        try
         {
-            const int STACK_CHARACTER_LIMIT = 128;
-            int byteLength = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-            char[]? rental = null;
-            Span<char> decoded = byteLength <= STACK_CHARACTER_LIMIT
-                ? stackalloc char[byteLength]
-                : (rental = ArrayPool<char>.Shared.Rent(byteLength));
-            try { return interner(decoded[..reader.CopyString(decoded)]); }
-            finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
-        }
-
-        if (!reader.HasValueSequence)
-        {
-            var bytes = reader.ValueSpan;
-            int maxChars = Encoding.UTF8.GetMaxCharCount(bytes.Length);
-            Span<char> chars = maxChars <= 128 ? stackalloc char[maxChars] : new char[maxChars];
-            int charCount = Encoding.UTF8.GetChars(bytes, chars);
+            int charCount = reader.ValueIsEscaped ? reader.CopyString(chars)
+                : !reader.HasValueSequence ? Encoding.UTF8.GetChars(reader.ValueSpan, chars)
+                : DecodeSequence(reader.ValueSequence, chars, byteLength);
             return interner(chars[..charCount]);
         }
-        else
-        {
-            int byteLen = (int)reader.ValueSequence.Length;
-            Span<byte> tempBytes = byteLen <= 256 ? stackalloc byte[byteLen] : new byte[byteLen];
-            reader.ValueSequence.CopyTo(tempBytes);
+        finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
+    }
 
-            int maxChars = Encoding.UTF8.GetMaxCharCount(tempBytes.Length);
-            Span<char> chars = maxChars <= 128 ? stackalloc char[maxChars] : new char[maxChars];
-            int charCount = Encoding.UTF8.GetChars(tempBytes, chars);
-            return interner(chars[..charCount]);
+    private static int DecodeSequence(in ReadOnlySequence<byte> sequence, Span<char> chars, int length)
+    {
+        byte[]? rental = null;
+        Span<byte> bytes = length <= JsonReadLimits.StackBufferBytes
+            ? stackalloc byte[JsonReadLimits.StackBufferBytes]
+            : (rental = ArrayPool<byte>.Shared.Rent(length));
+        try
+        {
+            sequence.CopyTo(bytes);
+            return Encoding.UTF8.GetChars(bytes[..length], chars);
         }
+        finally { if (rental is not null) ArrayPool<byte>.Shared.Return(rental); }
     }
 }
 
@@ -176,4 +201,8 @@ public sealed class SimpleStringInterner
     {
         return AbstractParser.GetStringInterned(ref reader, _internDelegate);
     }
+
+    /// <summary>Decodes a token with explicit budgets; retained-entry policy is unchanged.</summary>
+    public string? GetStringInterned(ref Utf8JsonReader reader, JsonReadLimits limits)
+        => AbstractParser.GetStringInterned(ref reader, _internDelegate, limits);
 }

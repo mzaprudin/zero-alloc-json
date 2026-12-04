@@ -21,9 +21,33 @@
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": {
       "baseSha256": "628938bd147a75a7707e0612ce125dbba9588762eb7cae9d81022fd5a37f3a07",
-      "sha256": "278f65e304989cec458c18b047dd39bbf779f1f6027f305bed68346455250848",
-      "reason": "A2: full-width checked enum parsing with decoded strings, explicit errors and shared property/collection dispatch.",
-      "reference": "enum-safety.md"
+      "sha256": "171a0061793ff4d3efb71c66b57b72dcbbd0778ac028ad24d008535030a540b0",
+      "reason": "A2: full-width enum parsing; A3: single-value resource context, finite input/token/depth/array budgets, checked buffer lengths and local pooled buffers.",
+      "reference": "json-read-limits.md"
+    },
+    "src/ZeroAlloc.Json/SharedKernel/Shared.cs": {
+      "baseSha256": "e72c55db8a16b1568ffd6d52bcfee75280a0a578936a9c45fb2b1a3c3dd5305b",
+      "sha256": "8e3abb2f391f2605ce923751fa9ae76f439f2ccaee4944612a1f0fde9ac15912",
+      "reason": "A3: bound standalone UTF-8/timestamp decoding and temporary character storage; propagate explicit budgets.",
+      "reference": "json-read-limits.md"
+    },
+    "src/ZeroAlloc.Json/SharedKernel/SymbolId.cs": {
+      "baseSha256": "9cff8ec23ce6eac53f816a61311d7cc0947119df415fcf47650f1c1329cb968d",
+      "sha256": "96efa2e8e24cd32d9e56b900c942a469726168c301d279db70f270be0ef2b465",
+      "reason": "A3: bound Base/Quote normalization and check formatting sizes before stack or pool allocation.",
+      "reference": "json-read-limits.md"
+    },
+    "src/ZeroAlloc.Json/Routing/MessageRouters.cs": {
+      "baseSha256": "975757b5f679f125625d8fe14ea76ef5398a385fdf957dcdc7eb72768c613587",
+      "sha256": "ee103b544d1eaeb598098320ad1f2cd262e94ce2dece8f7fab1ff34aea420142",
+      "reason": "A3: resource-scan the first value before routing, copying or extraction; bound temporary buffers.",
+      "reference": "json-read-limits.md"
+    },
+    "benchmarks/ZeroAlloc.Json.Benchmarks/Original/RouterBenchmarks.cs": {
+      "baseSha256": "a1f266b8ced51df969a7707d2daea2e3b8610c27903137d22f49399b0e418002",
+      "sha256": "f0b02181a412ffaa446d4af68582cc7e5175e93e084f707efb25b110b35be692",
+      "reason": "A3/F5: bound temporary symbol-normalization storage in the imported router demonstration; narrowly authorized benchmark amendment.",
+      "reference": "json-read-limits.md"
     }
   }
 }

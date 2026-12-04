@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using BenchmarkDotNet.Attributes;
 using GapSonar.Core.Shared;
+using GapSonar.Core.Shared.Infrastructure.Serialization;
 
 namespace RouterBenchmark;
 
@@ -53,10 +54,18 @@ public partial class RouterBenchmarks
         // 2. Create Delegate
         SymbolLookup lookup = (ReadOnlySpan<byte> bytes, out SymbolId id) =>
         {
-            int maxCharCount = Encoding.UTF8.GetMaxCharCount(bytes.Length);
-            Span<char> chars = stackalloc char[maxCharCount];
-            int actualChars = Encoding.UTF8.GetChars(bytes, chars);
-            return _frozenNativeMap.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chars[..actualChars], out id);
+            int length = JsonReadLimits.Default.CheckTokenLength(bytes.Length);
+            const int CharacterCapacity = JsonReadLimits.StackBufferBytes / sizeof(char);
+            char[]? rental = null;
+            Span<char> chars = length <= CharacterCapacity
+                ? stackalloc char[CharacterCapacity]
+                : (rental = ArrayPool<char>.Shared.Rent(length));
+            try
+            {
+                int actualChars = Encoding.UTF8.GetChars(bytes, chars);
+                return _frozenNativeMap.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chars[..actualChars], out id);
+            }
+            finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
         };
 
         // 3. Create Routers
