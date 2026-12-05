@@ -23,6 +23,7 @@ public static class JsonPopulator
         limits.CheckMessageLength(json.Length);
         var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = limits.MaxDepth });
         PopulateCore(ref reader, ref target, interner, limits, json.Length);
+        if (reader.Read()) throw new JsonException("A single complete JSON document is required.");
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -35,6 +36,7 @@ public static class JsonPopulator
         limits.CheckMessageLength(json.Length);
         var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = limits.MaxDepth });
         PopulateCore(ref reader, ref target, interner, limits, json.Length);
+        if (reader.Read()) throw new JsonException("A single complete JSON document is required.");
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -47,6 +49,7 @@ public static class JsonPopulator
         limits.CheckMessageLength(json.Length);
         var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = limits.MaxDepth });
         PopulateCore(ref reader, ref target, interner, limits, json.Length);
+        if (reader.Read()) throw new JsonException("A single complete JSON document is required.");
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -59,6 +62,7 @@ public static class JsonPopulator
         limits.CheckMessageLength(json.Length);
         var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = limits.MaxDepth });
         PopulateCore(ref reader, ref target, interner, limits, json.Length);
+        if (reader.Read()) throw new JsonException("A single complete JSON document is required.");
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -170,7 +174,11 @@ internal static class JsonPopulator<T>
     {
         if (typeof(T).IsEnum)
         {
-            _rootAction = (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) => target = EnumDispatch<T>.Read(ref reader);
+            _rootAction = (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) =>
+            {
+                context.ValidateCurrentString(ref reader);
+                target = EnumDispatch<T>.Read(ref reader);
+            };
             return;
         }
 
@@ -197,9 +205,11 @@ internal static class JsonPopulator<T>
         // Collection infrastructure (notably List.Capacity) is not JSON model metadata.
         if (_rootAction is not null) return;
 
+        ValidateObjectType(typeof(T));
+
         // 2. Map properties/fields
         var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => (p.CanWrite || IsCollectionType(p.PropertyType) || (p.PropertyType.IsClass && p.PropertyType != typeof(string))) && p.GetIndexParameters().Length == 0)
+            .Where(p => (p.CanWrite || Attribute.IsDefined(p, typeof(JsonRejectTruncationAttribute)) || IsCollectionType(p.PropertyType) || p.PropertyType.IsClass) && p.GetIndexParameters().Length == 0)
             .Select(p => new { Member = (MemberInfo)p, Type = p.PropertyType, Name = p.Name });
 
         var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance)
@@ -209,8 +219,10 @@ internal static class JsonPopulator<T>
         var map = new Dictionary<int, List<PropertyLookupEntry>>();
         var positionalMap = new SortedDictionary<int, PropAction>();
 
+        var defaultActions = new List<PropAction>();
         foreach (var member in members)
         {
+            if (member.Member.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.Always) continue;
             string name = member.Name;
             var jsonAttr = member.Member.GetCustomAttribute<JsonPropertyNameAttribute>();
             if (jsonAttr is not null) name = jsonAttr.Name;
@@ -221,7 +233,8 @@ internal static class JsonPopulator<T>
             try
             {
                 PropAction? action = CreateAction(member.Member);
-                if (action is null) continue;
+                if (action is null) throw new NotSupportedException("The member cannot be populated.");
+                defaultActions.Add(action);
 
                 // For name-based lookup
                 if (!map.TryGetValue(len, out var list))
@@ -235,12 +248,13 @@ internal static class JsonPopulator<T>
                 var posAttr = member.Member.GetCustomAttribute<JsonPositionAttribute>();
                 if (posAttr is not null)
                 {
-                    positionalMap[posAttr.Position] = action;
+                    if (posAttr.Position < 0 || !positionalMap.TryAdd(posAttr.Position, action))
+                        throw new NotSupportedException("JSON positions must be nonnegative and unique.");
                 }
             }
-            catch
+            catch (Exception error)
             {
-                continue;
+                throw new InvalidOperationException($"Cannot prepare JSON model {typeof(T).FullName}, member {member.Name}: {error.GetBaseException().Message}", error);
             }
         }
 
@@ -275,12 +289,16 @@ internal static class JsonPopulator<T>
         else if (members.Count > 0)
         {
             // Default: by declaration order if no attributes (useful for simple structs)
-            _positionalActions = members
-                .Select(m => CreateAction(m.Member))
-                .Where(a => a is not null)
-                .Cast<PropAction>()
-                .ToArray();
+            _positionalActions = defaultActions.ToArray();
         }
+    }
+
+    private static void ValidateObjectType(Type type)
+    {
+        if (type.IsPrimitive || type == typeof(string) || type == typeof(decimal) || type == typeof(DateTime) ||
+            type == typeof(Guid) || typeof(IFixedString).IsAssignableFrom(type) || Nullable.GetUnderlyingType(type) is not null ||
+            (type.IsValueType && type.Namespace == "System") || type.IsArray || type.IsInterface || type.IsAbstract || typeof(IEnumerable).IsAssignableFrom(type))
+            throw new NotSupportedException($"Unsupported JSON object mapping for {type.FullName}.");
     }
 
     private static bool IsCollectionType(Type t)
@@ -319,7 +337,9 @@ internal static class JsonPopulator<T>
                 context.CheckCollectionAppend(index);
                 if (index < _positionalActions.Length)
                 {
-                    _positionalActions[index]?.Invoke(ref target, ref reader, interner, ref context);
+                    var action = _positionalActions[index];
+                    if (action is null) context.Skip(ref reader);
+                    else action(ref target, ref reader, interner, ref context);
                 }
                 else
                 {
@@ -330,42 +350,47 @@ internal static class JsonPopulator<T>
             return;
         }
 
-        if (reader.TokenType != JsonTokenType.StartObject) return;
-        if (_lookup is null || _lookup.Length == 0) return;
-
+        if (reader.TokenType != JsonTokenType.StartObject)
+            throw new JsonException($"JSON model {typeof(T).Name} requires an object or positional array.");
+        if (target is null) throw new JsonException($"JSON target {typeof(T).Name} must be initialized.");
+        int objectDepth = reader.CurrentDepth;
         while (context.Read(ref reader))
         {
-            if (reader.TokenType == JsonTokenType.EndObject) return;
+            if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == objectDepth) return;
+            if (reader.TokenType != JsonTokenType.PropertyName || reader.CurrentDepth != objectDepth + 1)
+                throw new JsonException("Expected a property of the current object.");
 
-            if (reader.TokenType == JsonTokenType.PropertyName)
+            PropAction? action = null;
+            if (reader.ValueIsEscaped)
             {
-                int len = reader.HasValueSequence ? context.Limits.CheckTokenLength(reader.ValueSequence.Length) : reader.ValueSpan.Length;
-
-                if (len >= _minLen && len <= _maxLen)
+                context.ValidateCurrentString(ref reader);
+                // Raw escape length says nothing about the decoded property's lookup bucket.
+                foreach (var candidates in _lookup!)
                 {
-                    var candidates = _lookup[len];
-                    if (candidates is not null)
-                    {
-                        bool found = false;
-                        for (int i = 0; i < candidates.Length; i++)
-                        {
-                            ref readonly var entry = ref candidates[i];
-                            // ValueTextEquals is highly optimized and correctly handles multi-segment ReadOnlySequence.
-                            if (reader.ValueTextEquals(entry.NameBytes))
-                            {
-                                context.Read(ref reader);
-                                entry.Action(ref target, ref reader, interner, ref context);
-                                found = true;
-                                break;
-                            }
-                        }
-                        if (!found) context.Skip(ref reader);
-                    }
-                    else context.Skip(ref reader);
+                    if (candidates is null) continue;
+                    foreach (var entry in candidates)
+                        if (reader.ValueTextEquals(entry.NameBytes)) { action = entry.Action; break; }
+                    if (action is not null) break;
                 }
-                else context.Skip(ref reader);
             }
+            else
+            {
+                long length = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+                if (length >= _minLen && length <= _maxLen && length < _lookup!.Length)
+                {
+                    var candidates = _lookup![(int)length];
+                    if (candidates is not null)
+                        foreach (var entry in candidates)
+                            if (reader.ValueTextEquals(entry.NameBytes)) { action = entry.Action; break; }
+                }
+            }
+            // Exact comparison with the prepared valid UTF-8 name certifies an unescaped known name.
+            if (action is not null) context.ConfirmStringValidation();
+            if (!context.Read(ref reader)) throw new JsonException("Expected a property value.");
+            if (action is null) context.Skip(ref reader);
+            else action(ref target, ref reader, interner, ref context);
         }
+        throw new JsonException("Incomplete JSON object.");
     }
 
     private static PropAction CreateRootListAction<TItem>()
@@ -431,6 +456,10 @@ internal static class JsonPopulator<T>
         else throw new NotSupportedException();
 
         bool useInterner = Attribute.IsDefined(member, typeof(JsonInternAttribute));
+        bool rejectTruncation = Attribute.IsDefined(member, typeof(JsonRejectTruncationAttribute));
+        bool fixedString = typeof(IFixedString).IsAssignableFrom(type);
+        if (rejectTruncation && (!fixedString || !canWrite))
+            throw new NotSupportedException("JsonRejectTruncation requires a writable FixedString member.");
 
         var paramTarget = Expression.Parameter(typeof(T).MakeByRefType(), "target");
         var paramVal = Expression.Parameter(type, "val");
@@ -449,6 +478,10 @@ internal static class JsonPopulator<T>
             setterDelegate = createSetterMethod.Invoke(null, [paramTarget, paramVal, assign]);
         }
 
+        if (type == typeof(string) && setterDelegate is null)
+            return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) =>
+                throw new JsonException($"Cannot assign JSON member {typeof(T).Name}.{member.Name} without a setter.");
+
         if (type == typeof(double) && setterDelegate is not null) return CreateParser<double>(setterDelegate, ParserHelpers.ParseDouble, useInterner);
         if (type == typeof(decimal) && setterDelegate is not null) return CreateParser<decimal>(setterDelegate, ParserHelpers.ParseDecimal, useInterner);
         if (type == typeof(long) && setterDelegate is not null) return CreateParser<long>(setterDelegate, ParserHelpers.ParseLong, useInterner);
@@ -459,11 +492,11 @@ internal static class JsonPopulator<T>
         if (type == typeof(Guid) && setterDelegate is not null) return CreateParser<Guid>(setterDelegate, ParserHelpers.ParseGuid, useInterner);
 
         // Fixed-size string types - zero allocation, no interning needed
-        if (type == typeof(FixedString8) && setterDelegate is not null) return CreateParser<FixedString8>(setterDelegate, ParserHelpers.ParseFixedString8, useInterner: false);
-        if (type == typeof(FixedString16) && setterDelegate is not null) return CreateParser<FixedString16>(setterDelegate, ParserHelpers.ParseFixedString16, useInterner: false);
-        if (type == typeof(FixedString32) && setterDelegate is not null) return CreateParser<FixedString32>(setterDelegate, ParserHelpers.ParseFixedString32, useInterner: false);
-        if (type == typeof(FixedString64) && setterDelegate is not null) return CreateParser<FixedString64>(setterDelegate, ParserHelpers.ParseFixedString64, useInterner: false);
-        if (type == typeof(FixedString128) && setterDelegate is not null) return CreateParser<FixedString128>(setterDelegate, ParserHelpers.ParseFixedString128, useInterner: false);
+        if (type == typeof(FixedString8) && setterDelegate is not null) return CreateFixedStringParser<FixedString8>(setterDelegate, rejectTruncation);
+        if (type == typeof(FixedString16) && setterDelegate is not null) return CreateFixedStringParser<FixedString16>(setterDelegate, rejectTruncation);
+        if (type == typeof(FixedString32) && setterDelegate is not null) return CreateFixedStringParser<FixedString32>(setterDelegate, rejectTruncation);
+        if (type == typeof(FixedString64) && setterDelegate is not null) return CreateFixedStringParser<FixedString64>(setterDelegate, rejectTruncation);
+        if (type == typeof(FixedString128) && setterDelegate is not null) return CreateFixedStringParser<FixedString128>(setterDelegate, rejectTruncation);
 
         if (type.IsEnum && setterDelegate is not null)
         {
@@ -473,6 +506,7 @@ internal static class JsonPopulator<T>
             return (PropAction)createEnumParser.Invoke(null, [setterDelegate])!;
         }
 
+        if (!IsCollectionType(type)) ValidateObjectType(type);
         MethodInfo createGetterMethod = typeof(JsonPopulator<T>)
             .GetMethod(nameof(CreateGetterDelegate), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(type);
@@ -495,7 +529,7 @@ internal static class JsonPopulator<T>
                 .GetMethod(nameof(CreateFastListParser), BindingFlags.Static | BindingFlags.NonPublic)!
                 .MakeGenericMethod(itemType);
 
-            return (PropAction)createFastListParser.Invoke(null, [getterDelegate])!;
+            return (PropAction)createFastListParser.Invoke(null, [setterDelegate, getterDelegate])!;
         }
 
         {
@@ -512,6 +546,7 @@ internal static class JsonPopulator<T>
         var setter = (SetterDelegate<TEnum>)setterObj;
         return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) =>
         {
+            context.ValidateCurrentString(ref reader);
             TEnum value = EnumCodec<TEnum>.Read(ref reader);
             setter(ref target, value);
         };
@@ -525,7 +560,13 @@ internal static class JsonPopulator<T>
 
         return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? interner, scoped ref JsonReadContext context) =>
         {
-            if (reader.TokenType != JsonTokenType.StartArray) { context.Skip(ref reader); return; }
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                if (setter is null) throw new JsonException("Cannot assign null to a collection without a setter.");
+                setter(ref target, null!);
+                return;
+            }
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("A collection member requires an array.");
 
             List<TItem>? list = getter(ref target);
             if (list is null)
@@ -565,14 +606,21 @@ internal static class JsonPopulator<T>
         };
     }
 
-    private static PropAction CreateFastListParser<TItem>(object getterObj)
+    private static PropAction CreateFastListParser<TItem>(object? setterObj, object getterObj)
     {
+        var setter = (SetterDelegate<FastList<TItem>>?)setterObj;
         var getter = (GetterDelegate<FastList<TItem>>)getterObj;
         ParserDelegate<TItem>? itemParser = GetParserForItem<TItem>();
 
         return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? interner, scoped ref JsonReadContext context) =>
         {
-            if (reader.TokenType != JsonTokenType.StartArray) { context.Skip(ref reader); return; }
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                if (setter is null) throw new JsonException("Cannot assign null to a collection without a setter.");
+                setter(ref target, null!);
+                return;
+            }
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("A collection member requires an array.");
 
             FastList<TItem> list = getter(ref target) ?? throw new InvalidOperationException($"FastList property must be initialized.");
             list.Clear();
@@ -600,6 +648,14 @@ internal static class JsonPopulator<T>
 
         return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? interner, scoped ref JsonReadContext context) =>
         {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                if (isValueType || setter is null) throw new JsonException("Cannot assign null to this object member.");
+                setter(ref target, default!);
+                return;
+            }
+            if (reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray))
+                throw new JsonException("An object member requires an object or supported positional array.");
             TProp val = getter(ref target);
 
             if (!isValueType && val is null)
@@ -632,9 +688,26 @@ internal static class JsonPopulator<T>
         if (t.IsEnum)
         {
             var read = EnumDispatch<TItem>.Read;
-            return (scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) => read(ref reader);
+            return (scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) =>
+            {
+                context.ValidateCurrentString(ref reader);
+                return read(ref reader);
+            };
         }
+        if (typeof(IFixedString).IsAssignableFrom(t))
+            throw new NotSupportedException($"FixedString collection elements are not supported: {t.FullName}.");
+        if (!IsCollectionType(t)) ValidateObjectType(t);
         return null;
+    }
+
+    private static PropAction CreateFixedStringParser<TFixed>(object setterObj, bool rejectTruncation) where TFixed : struct, IFixedString
+    {
+        var setter = (SetterDelegate<TFixed>)setterObj;
+        return (ref T target, scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context) =>
+        {
+            TFixed value = ParserHelpers.ParseFixed<TFixed>(ref reader, ref context, rejectTruncation);
+            setter(ref target, value);
+        };
     }
 
     private static SetterDelegate<TProp> CreateSetterDelegate<TProp>(ParameterExpression pTarget, ParameterExpression pVal, Expression body)
@@ -662,463 +735,215 @@ internal static class JsonPopulator<T>
 
 internal static class ParserHelpers
 {
-    private const long MinUnixTimeSeconds = -62_135_596_800L;
-    private const long MaxUnixTimeSeconds = 253_402_300_799L;
-    private const long MinUnixTimeMilliseconds = -62_135_596_800_000L;
-    private const long MaxUnixTimeMilliseconds = 253_402_300_799_999L;
+    private delegate TValue DecodedParser<TValue>(ReadOnlySpan<byte> bytes);
+    private static readonly string[] IsoFormats = ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", "yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd'T'HH", "yyyy-MM-dd"];
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TValue ReadDecoded<TValue>(scoped ref Utf8JsonReader reader, scoped ref JsonReadContext context,
+        DecodedParser<TValue> parser, bool allowNumber = false)
+    {
+        if (reader.TokenType != JsonTokenType.String && !(allowNumber && reader.TokenType == JsonTokenType.Number))
+            throw new JsonException("Unexpected JSON token for a scalar value.");
+        if (!reader.HasValueSequence && !reader.ValueIsEscaped)
+        {
+            TValue value = parser(reader.ValueSpan);
+            context.ConfirmStringValidation();
+            return value;
+        }
+        int length = context.Limits.CheckTokenLength(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length);
+        byte[]? rental = null;
+        Span<byte> bytes = length <= JsonReadLimits.StackBufferBytes
+            ? stackalloc byte[JsonReadLimits.StackBufferBytes] : (rental = ArrayPool<byte>.Shared.Rent(length));
+        try
+        {
+            int decodedLength;
+            if (reader.TokenType == JsonTokenType.String) decodedLength = reader.CopyString(bytes);
+            else { reader.ValueSequence.CopyTo(bytes); decodedLength = length; }
+            TValue value = parser(bytes[..decodedLength]);
+            context.ConfirmStringValidation();
+            return value;
+        }
+        catch (ArgumentException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+        catch (InvalidOperationException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+        finally { if (rental is not null) ArrayPool<byte>.Shared.Return(rental); }
+    }
+
     public static double ParseDouble(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
-        if (reader.TokenType == JsonTokenType.Number)
+        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
         {
-            if (!reader.HasValueSequence) return reader.GetDouble();
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out double val, out int _);
-                return val;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            if (reader.TryGetDouble(out double value) && double.IsFinite(value)) return value;
+            throw new JsonException("Invalid finite Double value.");
         }
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                Utf8Parser.TryParse(reader.ValueSpan, out double val, out int _);
-                return val;
-            }
-
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out double valSeq, out int _);
-                return valSeq;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-        return 0;
+        return ReadDecoded(ref reader, ref context, ParseDoubleBytes, allowNumber: true);
+    }
+    private static double ParseDoubleBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (Utf8Parser.TryParse(bytes, out double value, out int consumed) && consumed == bytes.Length && double.IsFinite(value)) return value;
+        throw new JsonException("Invalid finite Double value.");
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static decimal ParseDecimal(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
-        if (reader.TokenType == JsonTokenType.Number)
+        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
         {
-            if (!reader.HasValueSequence) return reader.GetDecimal();
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out decimal val, out int _);
-                return val;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            if (reader.TryGetDecimal(out decimal value)) return value;
+            throw new JsonException("Invalid Decimal value.");
         }
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                Utf8Parser.TryParse(reader.ValueSpan, out decimal val, out int _);
-                return val;
-            }
-
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out decimal valSeq, out int _);
-                return valSeq;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-        return 0;
+        return ReadDecoded(ref reader, ref context, ParseDecimalBytes, allowNumber: true);
+    }
+    private static decimal ParseDecimalBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (Utf8Parser.TryParse(bytes, out decimal value, out int consumed) && consumed == bytes.Length) return value;
+        throw new JsonException("Invalid Decimal value.");
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long ParseLong(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
-        if (reader.TokenType == JsonTokenType.Number)
+        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
         {
-            if (!reader.HasValueSequence) return reader.GetInt64();
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out long val, out int _);
-                return val;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            if (reader.TryGetInt64(out long value)) return value;
+            throw new JsonException("Invalid Int64 value.");
         }
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                Utf8Parser.TryParse(reader.ValueSpan, out long val, out int _);
-                return val;
-            }
-
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out long valSeq, out int _);
-                return valSeq;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-        return 0;
+        return ReadDecoded(ref reader, ref context, ParseLongBytes, allowNumber: true);
+    }
+    private static long ParseLongBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (Utf8Parser.TryParse(bytes, out long value, out int consumed) && consumed == bytes.Length) return value;
+        throw new JsonException("Invalid Int64 value.");
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int ParseInt(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
-        if (reader.TokenType == JsonTokenType.Number)
+        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
         {
-            if (!reader.HasValueSequence) return reader.GetInt32();
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out int val, out int _);
-                return val;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            if (reader.TryGetInt32(out int value)) return value;
+            throw new JsonException("Invalid Int32 value.");
         }
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                Utf8Parser.TryParse(reader.ValueSpan, out int val, out int _);
-                return val;
-            }
-
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-            try
-            {
-                reader.ValueSequence.CopyTo(buffer);
-                Utf8Parser.TryParse(buffer, out int valSeq, out int _);
-                return valSeq;
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
-        }
-        return 0;
+        return ReadDecoded(ref reader, ref context, ParseIntBytes, allowNumber: true);
+    }
+    private static int ParseIntBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (Utf8Parser.TryParse(bytes, out int value, out int consumed) && consumed == bytes.Length) return value;
+        throw new JsonException("Invalid Int32 value.");
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ParseBool(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
         if (reader.TokenType == JsonTokenType.True) return true;
         if (reader.TokenType == JsonTokenType.False) return false;
         if (reader.TokenType == JsonTokenType.String)
         {
-            return reader.ValueTextEquals("true"u8);
+            context.ValidateCurrentString(ref reader);
+            if (reader.ValueTextEquals("true"u8)) return true;
+            if (reader.ValueTextEquals("false"u8)) return false;
         }
-        return false;
+        throw new JsonException("Expected true, false, or their exact string representations.");
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ParseString(scoped ref Utf8JsonReader reader, StringInternerDelegate? interner, scoped ref JsonReadContext context)
     {
-        return AbstractParser.GetStringInterned(ref reader, interner, context.Limits) ?? string.Empty;
+        if (reader.TokenType is not (JsonTokenType.String or JsonTokenType.Null)) throw new JsonException("Expected a string or null.");
+        string value = AbstractParser.GetStringInterned(ref reader, interner, context.Limits)!;
+        context.ConfirmStringValidation();
+        return value;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FixedString8 ParseFixedString8(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
+    internal static TFixed ParseFixed<TFixed>(scoped ref Utf8JsonReader reader, scoped ref JsonReadContext context, bool rejectTruncation)
+        where TFixed : struct, IFixedString
     {
-        var result = new FixedString8();
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                result.Set(reader.ValueSpan);
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                if (len <= FixedString8.Capacity)
-                {
-                    Span<byte> buffer = stackalloc byte[len];
-                    reader.ValueSequence.CopyTo(buffer);
-                    result.Set(buffer);
-                }
-                else
-                {
-                    Span<byte> buffer = stackalloc byte[FixedString8.Capacity];
-                    reader.ValueSequence.Slice(0, FixedString8.Capacity).CopyTo(buffer);
-                    result.Set(buffer);
-                }
-            }
-        }
-        return result;
+        // Two cached generic method groups keep the policy out of mutable global state.
+        return ReadDecoded<TFixed>(ref reader, ref context, rejectTruncation ? StrictFixed<TFixed> : TruncatedFixed<TFixed>);
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FixedString16 ParseFixedString16(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
+    private static TFixed StrictFixed<TFixed>(ReadOnlySpan<byte> bytes) where TFixed : struct, IFixedString
     {
-        var result = new FixedString16();
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                result.Set(reader.ValueSpan);
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                if (len <= FixedString16.Capacity)
-                {
-                    Span<byte> buffer = stackalloc byte[len];
-                    reader.ValueSequence.CopyTo(buffer);
-                    result.Set(buffer);
-                }
-                else
-                {
-                    Span<byte> buffer = stackalloc byte[FixedString16.Capacity];
-                    reader.ValueSequence.Slice(0, FixedString16.Capacity).CopyTo(buffer);
-                    result.Set(buffer);
-                }
-            }
-        }
-        return result;
+        TFixed value = default;
+        if (!value.TrySet(bytes)) throw new JsonException("FixedString value is invalid UTF-8 or exceeds capacity.");
+        return value;
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FixedString32 ParseFixedString32(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
+    private static TFixed TruncatedFixed<TFixed>(ReadOnlySpan<byte> bytes) where TFixed : struct, IFixedString
     {
-        var result = new FixedString32();
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                result.Set(reader.ValueSpan);
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                if (len <= FixedString32.Capacity)
-                {
-                    Span<byte> buffer = stackalloc byte[len];
-                    reader.ValueSequence.CopyTo(buffer);
-                    result.Set(buffer);
-                }
-                else
-                {
-                    Span<byte> buffer = stackalloc byte[FixedString32.Capacity];
-                    reader.ValueSequence.Slice(0, FixedString32.Capacity).CopyTo(buffer);
-                    result.Set(buffer);
-                }
-            }
-        }
-        return result;
+        TFixed value = default;
+        try { value.Set(bytes); }
+        catch (ArgumentException error) { throw new JsonException("Invalid FixedString UTF-8 value.", error); }
+        return value;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FixedString64 ParseFixedString64(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
-    {
-        var result = new FixedString64();
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                result.Set(reader.ValueSpan);
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                if (len <= 128)
-                {
-                    Span<byte> buffer = stackalloc byte[len];
-                    reader.ValueSequence.CopyTo(buffer);
-                    result.Set(buffer);
-                }
-                else
-                {
-                    Span<byte> buffer = stackalloc byte[FixedString64.Capacity];
-                    reader.ValueSequence.Slice(0, FixedString64.Capacity).CopyTo(buffer);
-                    result.Set(buffer);
-                }
-            }
-        }
-        return result;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FixedString128 ParseFixedString128(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
-    {
-        var result = new FixedString128();
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (!reader.HasValueSequence)
-            {
-                result.Set(reader.ValueSpan);
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                if (len <= FixedString128.Capacity)
-                {
-                    Span<byte> buffer = stackalloc byte[len];
-                    reader.ValueSequence.CopyTo(buffer);
-                    result.Set(buffer);
-                }
-                else
-                {
-                    Span<byte> buffer = stackalloc byte[FixedString128.Capacity];
-                    reader.ValueSequence.Slice(0, FixedString128.Capacity).CopyTo(buffer);
-                    result.Set(buffer);
-                }
-            }
-        }
-        return result;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static DateTime ParseDateTime(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
     {
-        if (reader.TokenType == JsonTokenType.Number)
+        if (reader.TokenType == JsonTokenType.Number) return ParseUnixTimestamp(ParseLong(ref reader, null, ref context));
+        if (reader.TokenType != JsonTokenType.String) throw new JsonException("Expected a timestamp string or number.");
+        context.ValidateCurrentString(ref reader);
+        if (reader.TryGetDateTime(out DateTime value)) return value;
+        return ReadDecoded(ref reader, ref context, ParseTimestampBytes);
+    }
+    private static DateTime ParseTimestampBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty) throw new JsonException("An empty timestamp is invalid.");
+        // ISO 8601 strings containing escaped characters have already been decoded here.
+        if (bytes.Length >= 10 && bytes[4] == (byte)'-' && bytes[7] == (byte)'-')
         {
-            if (reader.TryGetInt64(out long val))
-            {
-                return ParseUnixTimestamp(val);
-            }
-        }
-        else if (reader.TokenType == JsonTokenType.String)
-        {
-            if (reader.TryGetDateTime(out DateTime dt))
-                return dt;
-
-            if (!reader.HasValueSequence)
-            {
-                return ParseHighPrecisionTimestamp(reader.ValueSpan, context.Limits);
-            }
-
-            int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-            byte[]? rented = null;
-            Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
+            char[]? rental = null;
+            Span<char> chars = bytes.Length <= JsonReadLimits.StackBufferBytes / sizeof(char)
+                ? stackalloc char[JsonReadLimits.StackBufferBytes / sizeof(char)] : (rental = ArrayPool<char>.Shared.Rent(bytes.Length));
             try
             {
-                reader.ValueSequence.CopyTo(buffer);
-                return ParseHighPrecisionTimestamp(buffer, context.Limits);
+                if (!FixedStringHelpers.IsValidUtf8(bytes)) throw new JsonException("Invalid timestamp UTF-8.");
+                int count = Encoding.UTF8.GetChars(bytes, chars);
+                // Match Utf8JsonReader: accept up to sixteen fractional digits and retain seven ticks digits.
+                int fractionDot = chars[..count].IndexOf('.');
+                if (fractionDot >= 0)
+                {
+                    int fractionEnd = fractionDot + 1;
+                    while (fractionEnd < count && chars[fractionEnd] is >= '0' and <= '9') fractionEnd++;
+                    int fractionDigits = fractionEnd - fractionDot - 1;
+                    if (fractionDigits == 0 || fractionDigits > 16) throw new JsonException("Invalid ISO timestamp fraction.");
+                    if (fractionDigits > 7)
+                    {
+                        chars[fractionEnd..count].CopyTo(chars[(fractionDot + 8)..]);
+                        count -= fractionDigits - 7;
+                    }
+                }
+                if (DateTime.TryParseExact(chars[..count],
+                    IsoFormats,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out DateTime date)) return date;
             }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
+            throw new JsonException("Invalid timestamp string.");
         }
-        return default;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static DateTime ParseUnixTimestamp(long value)
-    {
-        // Heuristic: If < 10 billion, it's likely seconds (valid until 2286).
-        // Otherwise, it's milliseconds.
-        if (value < 10_000_000_000L)
+        int dot = bytes.IndexOf((byte)'.');
+        ReadOnlySpan<byte> integer = dot < 0 ? bytes : bytes[..dot];
+        long whole = ParseLongBytes(integer);
+        DateTime result = ParseUnixTimestamp(whole);
+        if (dot < 0) return result;
+        ReadOnlySpan<byte> fraction = bytes[(dot + 1)..];
+        if (fraction.IsEmpty) throw new JsonException("Timestamp fraction is empty.");
+        int tickDigits = whole < 10_000_000_000L ? 7 : 4;
+        long ticks = 0;
+        for (int i = 0; i < fraction.Length; i++)
         {
-            return value >= MinUnixTimeSeconds && value <= MaxUnixTimeSeconds
-                ? DateTimeOffset.FromUnixTimeSeconds(value).UtcDateTime
-                : default;
+            if (fraction[i] < (byte)'0' || fraction[i] > (byte)'9') throw new JsonException("Invalid timestamp fraction.");
+            if (i < tickDigits) ticks = ticks * 10 + fraction[i] - (byte)'0';
         }
-
-        return value >= MinUnixTimeMilliseconds && value <= MaxUnixTimeMilliseconds
-            ? DateTimeOffset.FromUnixTimeMilliseconds(value).UtcDateTime
-            : default;
+        for (int i = fraction.Length; i < tickDigits; i++) ticks *= 10;
+        try { return result.AddTicks(bytes[0] == (byte)'-' ? -ticks : ticks); }
+        catch (ArgumentOutOfRangeException error) { throw new JsonException("Timestamp exceeds DateTime range.", error); }
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static DateTime ParseHighPrecisionTimestamp(ReadOnlySpan<byte> value, JsonReadLimits limits)
+    private static DateTime ParseUnixTimestamp(long value)
     {
         try
         {
-            return global::GapSonar.Core.Shared.Shared.ParseHighPrecisionTimestamp(value, limits);
+            return value < 10_000_000_000L ? DateTimeOffset.FromUnixTimeSeconds(value).UtcDateTime
+                : DateTimeOffset.FromUnixTimeMilliseconds(value).UtcDateTime;
         }
-        catch (ArgumentOutOfRangeException)
-        {
-            return default;
-        }
-        catch (OverflowException)
-        {
-            return default;
-        }
-        catch (FormatException)
-        {
-            return default;
-        }
+        catch (ArgumentOutOfRangeException error) { throw new JsonException("Timestamp exceeds DateTime range.", error); }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Guid ParseGuid(scoped ref Utf8JsonReader reader, StringInternerDelegate? _, scoped ref JsonReadContext context)
+        => ReadDecoded(ref reader, ref context, ParseGuidBytes);
+    private static Guid ParseGuidBytes(ReadOnlySpan<byte> bytes)
     {
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            if (reader.TryGetGuid(out Guid guid))
-                return guid;
-
-            if (!reader.HasValueSequence)
-            {
-                if (Utf8Parser.TryParse(reader.ValueSpan, out Guid val, out int _))
-                    return val;
-            }
-            else
-            {
-                int len = context.Limits.CheckTokenLength(reader.ValueSequence.Length);
-                byte[]? rented = null;
-                Span<byte> buffer = len <= JsonReadLimits.StackBufferBytes ? stackalloc byte[len] : (rented = ArrayPool<byte>.Shared.Rent(len)).AsSpan(0, len);
-                try
-                {
-                    reader.ValueSequence.CopyTo(buffer);
-                    if (Utf8Parser.TryParse(buffer, out Guid valSeq, out int _))
-                        return valSeq;
-                }
-                finally
-                {
-                    if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-                }
-            }
-        }
-        return Guid.Empty;
+        if (Utf8Parser.TryParse(bytes, out Guid value, out int consumed) && consumed == bytes.Length) return value;
+        throw new JsonException("Invalid Guid value.");
     }
 }

@@ -82,13 +82,12 @@ public sealed class ParserContractTests
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(bytes, new Update()));
     }
 
-    /// <summary>Documents permissive legacy conversion for a malformed quoted number.</summary>
+    /// <summary>Malformed quoted numbers are rejected instead of silently turning into zero.</summary>
     [Fact]
-    public void Populate_InvalidQuotedNumber_ReturnsZero()
+    public void Populate_InvalidQuotedNumber_ThrowsJsonException()
     {
         var update = new Update();
-        JsonPopulator.Populate("{\"Price\":\"invalid\"}"u8, update);
-        Assert.Equal(0, update.Price);
+        Assert.Throws<JsonException>(() => JsonPopulator.Populate("{\"Price\":\"invalid\"}"u8, update));
     }
 
     /// <summary>Representative primitive and interned members.</summary>

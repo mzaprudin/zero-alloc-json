@@ -16,6 +16,7 @@ internal struct JsonReadContext
     private readonly bool _externalReader;
     private readonly bool _checkTokenLength;
     private readonly bool _trackArrays;
+    private bool _unicodePending;
     public JsonReadLimits Limits { get; }
     public bool IsComplete { get; private set; }
 
@@ -42,6 +43,7 @@ internal struct JsonReadContext
         _stackFrames = default;
         _rentedFrames = rentedFrames;
         IsComplete = false;
+        _unicodePending = reader.TokenType is JsonTokenType.String or JsonTokenType.PropertyName;
         if (_trackArrays && limits.MaxDepth > StackFrameCount && (rentedFrames is null || rentedFrames.Length < limits.MaxDepth))
             throw new ArgumentException("Custom depth requires caller-owned frame storage.", nameof(rentedFrames));
         if (_trackArrays)
@@ -51,11 +53,14 @@ internal struct JsonReadContext
 
     internal bool Read(scoped ref Utf8JsonReader reader)
     {
+        // Never advance beyond an unvalidated string, even when it is the completed root value.
+        ValidateCurrentString(ref reader);
         if (IsComplete) return false;
         bool read = reader.Read();
         if (_externalReader) Limits.CheckMessageLength(reader.BytesConsumed - _origin);
         if (!read) throw new JsonException("A complete JSON value is required within one resource-budget scope.");
         CheckToken(ref reader, Limits, _checkTokenLength);
+        _unicodePending = reader.TokenType is JsonTokenType.String or JsonTokenType.PropertyName;
         ObserveToken(ref reader);
         return read;
     }
@@ -64,7 +69,11 @@ internal struct JsonReadContext
     internal void Skip(scoped ref Utf8JsonReader reader)
     {
         if (reader.TokenType == JsonTokenType.PropertyName && !Read(ref reader)) return;
-        if (reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray)) return;
+        if (reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray))
+        {
+            ValidateCurrentString(ref reader);
+            return;
+        }
         int depth = reader.CurrentDepth;
         while (Read(ref reader))
             if (reader.CurrentDepth == depth && (reader.TokenType is JsonTokenType.EndObject or JsonTokenType.EndArray)) return;
@@ -74,7 +83,20 @@ internal struct JsonReadContext
     internal void Drain(scoped ref Utf8JsonReader reader)
     {
         while (!IsComplete && Read(ref reader)) { }
+        ValidateCurrentString(ref reader);
     }
+
+    /// <summary>Completes deferred Unicode validation for skipped or otherwise unconsumed strings.</summary>
+    internal void ValidateCurrentString(scoped ref Utf8JsonReader reader)
+    {
+        if (!_unicodePending) return;
+        JsonStringValidation.Validate(ref reader, Limits);
+        _unicodePending = false;
+    }
+
+    /// <summary>Records a successful strict decode, complete ASCII conversion, or exact valid-name match.</summary>
+    /// <remarks>Internal consumers may confirm only after validating the entire current string.</remarks>
+    internal void ConfirmStringValidation() => _unicodePending = false;
 
     /// <summary>Also bounds legacy handlers that do not consume exactly one syntactic value.</summary>
     internal void CheckCollectionAppend(int count)

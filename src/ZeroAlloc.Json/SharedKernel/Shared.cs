@@ -139,37 +139,31 @@ public static class AbstractParser
     {
         ArgumentNullException.ThrowIfNull(limits);
         int byteLength = limits.CheckTokenLength(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length);
-        if (interner is null) return reader.GetString();
         if (reader.TokenType == JsonTokenType.Null) return null;
+        if (reader.TokenType != JsonTokenType.String) throw new JsonException("Expected a JSON string or null.");
+        if (interner is null)
+        {
+            try { return reader.GetString(); }
+            catch (InvalidOperationException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+            catch (ArgumentException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+        }
         const int CharacterCapacity = JsonReadLimits.StackBufferBytes / sizeof(char);
         char[]? rental = null;
-        // A complete UTF-8 token cannot decode into more UTF-16 code units than raw bytes.
-        Span<char> chars = byteLength <= CharacterCapacity
-            ? stackalloc char[CharacterCapacity]
-            : (rental = ArrayPool<char>.Shared.Rent(byteLength));
         try
         {
-            int charCount = reader.ValueIsEscaped ? reader.CopyString(chars)
-                : !reader.HasValueSequence ? Encoding.UTF8.GetChars(reader.ValueSpan, chars)
-                : DecodeSequence(reader.ValueSequence, chars, byteLength);
+            // CopyString validates UTF-8 and unescapes uniformly for contiguous and segmented input.
+            Span<char> chars = byteLength <= CharacterCapacity
+                ? stackalloc char[CharacterCapacity] : (rental = ArrayPool<char>.Shared.Rent(byteLength));
+            int charCount;
+            try { charCount = reader.CopyString(chars); }
+            catch (InvalidOperationException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+            catch (ArgumentException error) { throw new JsonException("Invalid JSON string encoding.", error); }
+            // Caller-owned delegate exceptions retain their identity and diagnostic information.
             return interner(chars[..charCount]);
         }
         finally { if (rental is not null) ArrayPool<char>.Shared.Return(rental); }
     }
 
-    private static int DecodeSequence(in ReadOnlySequence<byte> sequence, Span<char> chars, int length)
-    {
-        byte[]? rental = null;
-        Span<byte> bytes = length <= JsonReadLimits.StackBufferBytes
-            ? stackalloc byte[JsonReadLimits.StackBufferBytes]
-            : (rental = ArrayPool<byte>.Shared.Rent(length));
-        try
-        {
-            sequence.CopyTo(bytes);
-            return Encoding.UTF8.GetChars(bytes[..length], chars);
-        }
-        finally { if (rental is not null) ArrayPool<byte>.Shared.Return(rental); }
-    }
 }
 
 /// <summary>A bounded, thread-safe string cache. Use an instance owned by a session to limit its lifetime.</summary>

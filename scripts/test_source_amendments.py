@@ -114,6 +114,33 @@ class SourceAmendmentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     EVIDENCE.load_source_amendments(self.root, self.provenance)
 
+    def test_only_exact_a5_contract_tests_allow_pinned_successors(self):
+        allowed = {
+            'tests/ZeroAlloc.Json.Tests/JsonPopulatorGuidTests.cs',
+            'tests/ZeroAlloc.Json.Tests/JsonPopulatorTests.cs',
+            'tests/ZeroAlloc.Json.Tests/ParserContractTests.cs',
+        }
+        for relative in (*sorted(allowed),
+                         'tests/ZeroAlloc.Json.Tests/OtherTests.cs',
+                         'tests/Elsewhere/JsonPopulatorTests.cs',
+                         'results/JsonPopulatorTests.cs'):
+            with self.subTest(relative=relative):
+                self.relative = relative
+                self.path = self.root / relative
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_bytes(b'fixed contract')
+                self.provenance['files'][0]['destination'] = relative
+                self.record()
+                if relative in allowed:
+                    amendments = EVIDENCE.load_source_amendments(self.root, self.provenance)
+                    EVIDENCE.verify_source(self.root, relative, self.baseline, amendments)
+                    self.path.write_bytes(b'unrecorded edit')
+                    with self.assertRaises(ValueError):
+                        EVIDENCE.load_source_amendments(self.root, self.provenance)
+                else:
+                    with self.assertRaises(ValueError):
+                        EVIDENCE.load_source_amendments(self.root, self.provenance)
+
     def test_empty_reason_fails(self):
         self.record(reason='')
         with self.assertRaises(ValueError):

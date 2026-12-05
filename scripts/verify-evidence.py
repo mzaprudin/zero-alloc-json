@@ -4,6 +4,11 @@ import hashlib,importlib.util,json,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 AMENDABLE_ROUTER_BENCHMARK = 'benchmarks/ZeroAlloc.Json.Benchmarks/Original/RouterBenchmarks.cs'
+AMENDABLE_A5_TESTS = frozenset({
+    'tests/ZeroAlloc.Json.Tests/JsonPopulatorGuidTests.cs',
+    'tests/ZeroAlloc.Json.Tests/JsonPopulatorTests.cs',
+    'tests/ZeroAlloc.Json.Tests/ParserContractTests.cs',
+})
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def load_source_amendments(root, provenance):
     """Accept only explicit, hash-pinned changes to imported library sources."""
@@ -17,7 +22,8 @@ def load_source_amendments(root, provenance):
     amendments = document['files']
     for relative, entry in amendments.items():
         parts = Path(relative).parts
-        if ((not relative.startswith('src/') and relative != AMENDABLE_ROUTER_BENCHMARK)
+        if ((not relative.startswith('src/') and relative != AMENDABLE_ROUTER_BENCHMARK
+             and relative not in AMENDABLE_A5_TESTS)
                 or '..' in parts or relative not in imported
                 or Path(relative).suffix != '.cs'):
             raise ValueError(f'Unsupported source amendment: {relative}')
@@ -81,5 +87,5 @@ def main():
             if ethernet!=module.render_ethernet(russian).strip():
                 raise ValueError(f'Generated Ethernet table differs from measured reports: {filename}')
     if module.KIND=='websocket':module.streaming(run/'baseline')
-    print(f'PASS: {len(provenance["files"])} mapped files, unchanged tests and historical reports, {len(before)} + {len(after)} historical measured cases; {len(amendments)} documented source amendments; independent library, internal pool helper.')
+    print(f'PASS: {len(provenance["files"])} mapped files, hash-pinned tests and historical reports, {len(before)} + {len(after)} historical measured cases; {len(amendments)} documented source amendments; independent library, internal pool helper.')
 if __name__=='__main__':main()

@@ -43,13 +43,13 @@ public interface IFixedString
 
     /// <summary>
     /// Sets the string from UTF-8 bytes.
-    /// Truncates if input exceeds capacity.
+    /// Validates the full input, then truncates at a Unicode scalar boundary if needed.
     /// </summary>
     void Set(ReadOnlySpan<byte> utf8);
 
     /// <summary>
     /// Sets the string from UTF-8 bytes.
-    /// Truncates if input exceeds capacity.
+    /// Validates the full input, then truncates at a Unicode scalar boundary if needed.
     /// </summary>
     void Set(string value);
 
@@ -57,6 +57,12 @@ public interface IFixedString
     /// Manually sets the length of valid data in the buffer.
     /// </summary>
     void SetLength(int length);
+
+    /// <summary>Copies valid UTF-8 only when it fits; failure preserves the previous value.</summary>
+    bool TrySet(ReadOnlySpan<byte> utf8);
+
+    /// <summary>Copies valid UTF-16 only when its UTF-8 encoding fits; null means empty, as with Set.</summary>
+    bool TrySet(string value);
 
     /// <summary>
     /// Clears the string.
@@ -129,17 +135,13 @@ public struct FixedString8 : IFixedString, IEquatable<FixedString8>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
-        _length = (byte)utf8.Length;
-        utf8.CopyTo(_data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(utf8, _data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
-        if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        // Use most efficient non-allocating encoding method
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(value.AsSpan(), _data);
     }
 
     /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
@@ -147,12 +149,29 @@ public struct FixedString8 : IFixedString, IEquatable<FixedString8>
     public void SetLength(int length)
     {
         if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        if (!FixedStringHelpers.IsValidUtf8(_data[..length])) throw new ArgumentException("The published prefix must be valid UTF-8.", nameof(length));
         _length = (byte)length;
     }
+    /// <inheritdoc />
+    public bool TrySet(ReadOnlySpan<byte> utf8)
+    {
+        if (!FixedStringHelpers.TryCopy(utf8, _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TrySet(string value)
+    {
+        if (!FixedStringHelpers.TryCopy(value.AsSpan(), _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
     public void Clear() { _length = 0; _data[0] = 0; }
     public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseLong(out long res) => FixedStringHelpers.TryParseLong(_data[.._length], out res);
+    public readonly bool TryParseDouble(out double res) => FixedStringHelpers.TryParseDouble(_data[.._length], out res);
     public readonly bool Equals(FixedString8 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString8 other && Equals(other);
     public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
@@ -196,16 +215,13 @@ public struct FixedString16 : IFixedString, IEquatable<FixedString16>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
-        _length = (byte)utf8.Length;
-        utf8.CopyTo(_data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(utf8, _data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
-        if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(value.AsSpan(), _data);
     }
 
     /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
@@ -213,12 +229,29 @@ public struct FixedString16 : IFixedString, IEquatable<FixedString16>
     public void SetLength(int length)
     {
         if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        if (!FixedStringHelpers.IsValidUtf8(_data[..length])) throw new ArgumentException("The published prefix must be valid UTF-8.", nameof(length));
         _length = (byte)length;
     }
+    /// <inheritdoc />
+    public bool TrySet(ReadOnlySpan<byte> utf8)
+    {
+        if (!FixedStringHelpers.TryCopy(utf8, _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TrySet(string value)
+    {
+        if (!FixedStringHelpers.TryCopy(value.AsSpan(), _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
     public void Clear() { _length = 0; _data[0] = 0; }
     public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseLong(out long res) => FixedStringHelpers.TryParseLong(_data[.._length], out res);
+    public readonly bool TryParseDouble(out double res) => FixedStringHelpers.TryParseDouble(_data[.._length], out res);
     public readonly bool Equals(FixedString16 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString16 other && Equals(other);
     public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
@@ -258,16 +291,13 @@ public struct FixedString32 : IFixedString, IEquatable<FixedString32>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
-        _length = (byte)utf8.Length;
-        utf8.CopyTo(_data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(utf8, _data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
-        if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(value.AsSpan(), _data);
     }
 
     /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
@@ -275,12 +305,29 @@ public struct FixedString32 : IFixedString, IEquatable<FixedString32>
     public void SetLength(int length)
     {
         if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        if (!FixedStringHelpers.IsValidUtf8(_data[..length])) throw new ArgumentException("The published prefix must be valid UTF-8.", nameof(length));
         _length = (byte)length;
     }
+    /// <inheritdoc />
+    public bool TrySet(ReadOnlySpan<byte> utf8)
+    {
+        if (!FixedStringHelpers.TryCopy(utf8, _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TrySet(string value)
+    {
+        if (!FixedStringHelpers.TryCopy(value.AsSpan(), _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
     public void Clear() { _length = 0; _data[0] = 0; }
     public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseLong(out long res) => FixedStringHelpers.TryParseLong(_data[.._length], out res);
+    public readonly bool TryParseDouble(out double res) => FixedStringHelpers.TryParseDouble(_data[.._length], out res);
     public readonly bool Equals(FixedString32 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString32 other && Equals(other);
     public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
@@ -320,16 +367,13 @@ public struct FixedString64 : IFixedString, IEquatable<FixedString64>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
-        _length = (byte)utf8.Length;
-        utf8.CopyTo(_data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(utf8, _data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
-        if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(value.AsSpan(), _data);
     }
 
     /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
@@ -337,12 +381,29 @@ public struct FixedString64 : IFixedString, IEquatable<FixedString64>
     public void SetLength(int length)
     {
         if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        if (!FixedStringHelpers.IsValidUtf8(_data[..length])) throw new ArgumentException("The published prefix must be valid UTF-8.", nameof(length));
         _length = (byte)length;
     }
+    /// <inheritdoc />
+    public bool TrySet(ReadOnlySpan<byte> utf8)
+    {
+        if (!FixedStringHelpers.TryCopy(utf8, _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TrySet(string value)
+    {
+        if (!FixedStringHelpers.TryCopy(value.AsSpan(), _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
     public void Clear() { _length = 0; _data[0] = 0; }
     public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseLong(out long res) => FixedStringHelpers.TryParseLong(_data[.._length], out res);
+    public readonly bool TryParseDouble(out double res) => FixedStringHelpers.TryParseDouble(_data[.._length], out res);
     public readonly bool Equals(FixedString64 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString64 other && Equals(other);
     public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);
@@ -382,16 +443,13 @@ public struct FixedString128 : IFixedString, IEquatable<FixedString128>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length > Capacity) utf8 = utf8[..Capacity];
-        _length = (byte)utf8.Length;
-        utf8.CopyTo(_data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(utf8, _data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(string value)
     {
-        if (string.IsNullOrEmpty(value)) { _length = 0; return; }
-        _length = (byte)Encoding.UTF8.GetBytes(value.AsSpan(0, Math.Min(value.Length, Capacity)), _data);
+        _length = (byte)FixedStringHelpers.CopyWithTruncation(value.AsSpan(), _data);
     }
 
     /// <summary>Publishes a valid length; rejects values outside the inline buffer without changing the owner.</summary>
@@ -399,12 +457,29 @@ public struct FixedString128 : IFixedString, IEquatable<FixedString128>
     public void SetLength(int length)
     {
         if ((uint)length > (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(length));
+        if (!FixedStringHelpers.IsValidUtf8(_data[..length])) throw new ArgumentException("The published prefix must be valid UTF-8.", nameof(length));
         _length = (byte)length;
     }
+    /// <inheritdoc />
+    public bool TrySet(ReadOnlySpan<byte> utf8)
+    {
+        if (!FixedStringHelpers.TryCopy(utf8, _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TrySet(string value)
+    {
+        if (!FixedStringHelpers.TryCopy(value.AsSpan(), _data, out int length)) return false;
+        _length = (byte)length;
+        return true;
+    }
+
     public void Clear() { _length = 0; _data[0] = 0; }
     public override readonly string ToString() => Encoding.UTF8.GetString(_data[.._length]);
-    public readonly bool TryParseLong(out long res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
-    public readonly bool TryParseDouble(out double res) => System.Buffers.Text.Utf8Parser.TryParse(_data[.._length], out res, out _);
+    public readonly bool TryParseLong(out long res) => FixedStringHelpers.TryParseLong(_data[.._length], out res);
+    public readonly bool TryParseDouble(out double res) => FixedStringHelpers.TryParseDouble(_data[.._length], out res);
     public readonly bool Equals(FixedString128 other) => FixedStringHelpers.Equals(_data[.._length], other._data[..other._length]);
     public override readonly bool Equals(object? obj) => obj is FixedString128 other && Equals(other);
     public override readonly int GetHashCode() => FixedStringHelpers.ComputeHashCode(_data[.._length]);

@@ -46,3 +46,11 @@ The [bounded-input follow-up](../results/a3-bounded-input/20261204T123329Z/READM
 A4 adds [finite interner retention and owner-controlled FastList growth](retention-limits.md), including fixed storage and deep reset of previously used elements.
 
 The [single A4 comparison](../results/a4-retention/20261204T185656Z/README.md) retains all samples: Trade +0.21%, complete Gate array -2.91%, new-string insertion including amortized cache construction +19.04%. After saturation A4 returns an uncached string (80 B/op); the old interner retained it and subsequent calls hit.
+
+A5 defines [JSON reading and UTF-8 correctness](json-correctness.md): explicit invalid-value/document errors, scalar-safe FixedString truncation and the opt-in JsonRejectTruncation attribute.
+
+The [single A5 comparison](../results/a5-json-correctness/20261205T065309Z/README.md) records Trade +20.97%, full Gate +44.79%, and 0 B/op in all five cases. Quoted-int AFTER and Large BEFORE change speed within measurement; all samples, means and medians are retained.
+
+A [bounded A5 follow-up](../results/a5-string-validation/20261205T080209Z/README.md) compares against strict A5 with all validation preserved: Trade -10.74%, Large -10.90%, Gate -7.89%. Quoted-int mean is +73.30% with an in-process speed transition; all samples remain included. All cases retain 0 B/op.
+
+The [full main-to-A5 comparison](../results/main-vs-a5/20261205T082629Z/README.md) completed all 63 cases on both versions, including fresh STJ controls. Reused/interned reading takes more time: Trade +32.84%, Large +64.75%, full Gate classes +55.44%; these cases retain 0 B/op. The package includes all means, medians, samples and workload differences.

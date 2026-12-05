@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using GapSonar.Core.Shared.Infrastructure.Serialization;
 using Xunit;
 
@@ -43,14 +44,15 @@ public class JsonPopulatorGuidTests
     }
 
     [Fact]
-    public void Populate_Handles_Invalid_Guid_String()
+    public void Populate_Invalid_Guid_String_ThrowsAndPreservesMember()
     {
         var json = "{\"Id\": \"invalid-guid\"}";
         var bytes = Encoding.UTF8.GetBytes(json);
-        var dto = new GuidDto();
+        var previous = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        var dto = new GuidDto { Id = previous };
 
-        JsonPopulator.Populate(bytes, dto);
+        Assert.Throws<JsonException>(() => JsonPopulator.Populate(bytes, dto));
 
-        Assert.Equal(Guid.Empty, dto.Id);
+        Assert.Equal(previous, dto.Id);
     }
 }

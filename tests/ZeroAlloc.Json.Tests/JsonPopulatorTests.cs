@@ -153,14 +153,14 @@ public class JsonPopulatorTests
     [InlineData("""{"CreatedAt":253402300800000}""")]
     [InlineData("""{"CreatedAt":"253402300800000"}""")]
     [InlineData("""{"CreatedAt":"not-a-date"}""")]
-    public void Populate_DateTime_InvalidOrOutOfRange_ReturnsDefault(string json)
+    public void Populate_DateTime_InvalidOrOutOfRange_ThrowsAndPreservesMember(string json)
     {
-        var dto = new ComplexDto();
+        var previous = new DateTime(2023, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var dto = new ComplexDto { CreatedAt = previous };
 
-        var exception = Record.Exception(() => JsonPopulator.Populate(Encoding.UTF8.GetBytes(json), dto));
+        Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(Encoding.UTF8.GetBytes(json), dto));
 
-        Assert.Null(exception);
-        Assert.Equal(default, dto.CreatedAt);
+        Assert.Equal(previous, dto.CreatedAt);
     }
 
     [Fact]

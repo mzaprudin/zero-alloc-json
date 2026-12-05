@@ -41,7 +41,7 @@ public sealed class JsonReadKnownInputTests
             "{\"Other\":[[0,1],[2,3]],\"Value\":17}",
             "{\"Other\":{\"x\":[0,1,2]},\"Text\":\"ok\"}",
             "{\"Other\":\"\\uQQQQ\"}",
-            "{\"Value\":1}", " {} trailing"
+            "{\"Value\":1}"
         })
         {
             byte[] bytes = Encoding.UTF8.GetBytes(json);
@@ -59,6 +59,20 @@ public sealed class JsonReadKnownInputTests
                 });
             }
         }
+    }
+
+    [Fact]
+    public void OwnedPopulation_RejectsTail_WhileExternalReaderAndResourceScanStopAtFirstValue()
+    {
+        byte[] bytes = " {} trailing"u8.ToArray();
+        ForEveryLayout(bytes, sequence =>
+        {
+            Assert.False(Accepted(() => JsonPopulator.Populate(sequence, new Model())));
+            Assert.True(PopulateExternal(sequence, JsonReadLimits.Default).Accepted);
+            Assert.True(Accepted(() => JsonPopulator.ValidateValue(sequence, JsonReadLimits.Default)));
+        });
+        Assert.False(Accepted(() => JsonPopulator.Populate(bytes, new Model())));
+        Assert.True(Accepted(() => JsonPopulator.ValidateValue(bytes, JsonReadLimits.Default)));
     }
 
     [Fact]
@@ -119,12 +133,20 @@ public sealed class JsonReadKnownInputTests
 
     private static bool FullExternalValidation(ReadOnlySequence<byte> sequence, JsonReadLimits limits, bool isFinalBlock = true)
     {
-        // The public external-reader overload has no knowledge of the supplied buffer's length.
+        // Compare resource accounting alone, independently of A5's typed model/root contract.
         var reader = new Utf8JsonReader(sequence, isFinalBlock,
             new JsonReaderState(new JsonReaderOptions { MaxDepth = 1024 }));
-        var empty = new EmptyModel();
-        try { JsonPopulator.Populate(ref reader, ref empty, null, limits); return true; }
+        int[]? frames = limits.MaxDepth > JsonReadContext.StackFrameCount
+            ? ArrayPool<int>.Shared.Rent(limits.MaxDepth) : null;
+        try
+        {
+            long origin = JsonReadContext.PrepareStart(ref reader, limits, ownedInputLength: null);
+            var context = new JsonReadContext(limits, ref reader, frames, origin, ownedInputLength: null);
+            context.Drain(ref reader);
+            return true;
+        }
         catch (JsonException) { return false; }
+        finally { if (frames is not null) ArrayPool<int>.Shared.Return(frames); }
     }
 
     private static (bool Accepted, int Value, string Text) PopulateExternal(ReadOnlySequence<byte> sequence, JsonReadLimits limits)

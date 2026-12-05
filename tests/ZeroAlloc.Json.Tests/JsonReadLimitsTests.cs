@@ -116,12 +116,14 @@ public sealed class JsonReadLimitsTests
     [Fact]
     public void TimestampFallback_PropagatesAnExplicitBudgetAboveTheDefault()
     {
-        byte[] bytes = Encoding.UTF8.GetBytes("{\"Stamp\":\"" + new string('x', 5000) + "\"}");
+        byte[] bytes = Encoding.UTF8.GetBytes("{\"Stamp\":\"" + "1." + new string('0', 4998) + "\"}");
         var target = new TimestampModel();
         var limits = new JsonReadLimits(maxTokenBytes: 5000);
-        // Timestamp conversion behavior is unchanged; only the selected resource budget is checked here.
+        // A valid long decimal fraction exercises both pooled decoding and the custom raw-token budget.
         JsonPopulator.Populate(bytes, target, null, limits);
+        Assert.Equal(DateTime.UnixEpoch.AddSeconds(1), target.Stamp);
         JsonPopulator.Populate(Segment.Split(bytes, bytes.Length / 2), target, null, limits);
+        Assert.Equal(DateTime.UnixEpoch.AddSeconds(1), target.Stamp);
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(bytes, target));
     }
 
@@ -139,8 +141,8 @@ public sealed class JsonReadLimitsTests
             CheckRejectedEverySplit("{\"Other\":{\"Inner\":[0,1,2]}}", count, empty);
         }
         // A parent array counts nested containers as one direct element, not all descendants.
-        JsonPopulator.Populate("[[0,1],[2,3]]"u8, new EmptyModel(), null, new JsonReadLimits(maxCollectionElements: 2));
-        CheckRejectedEverySplit("[[0],[1],[2]]", new JsonReadLimits(maxCollectionElements: 2), empty: true);
+        JsonPopulator.Populate("{\"Other\":[[0,1],[2,3]]}"u8, new EmptyModel(), null, new JsonReadLimits(maxCollectionElements: 2));
+        CheckRejectedEverySplit("{\"Other\":[[0],[1],[2]]}", new JsonReadLimits(maxCollectionElements: 2), empty: true);
     }
 
     [Fact]
@@ -186,19 +188,19 @@ public sealed class JsonReadLimitsTests
     [Fact]
     public void DepthBeyondTheStackThreshold_RemainsBoundedOnSuccessAndError()
     {
-        byte[] bytes = Encoding.UTF8.GetBytes(new string('[', 65) + "0" + new string(']', 65));
+        byte[] bytes = Encoding.UTF8.GetBytes("{\"Other\":" + new string('[', 64) + "0" + new string(']', 64) + "}");
         var limits = new JsonReadLimits(maxDepth: 65, maxCollectionElements: 1);
         JsonPopulator.Populate(bytes, new EmptyModel(), null, limits);
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(bytes, new EmptyModel(), null, new JsonReadLimits(maxDepth: 64, maxCollectionElements: 1)));
         JsonPopulator.Populate(bytes, new EmptyModel(), null, limits);
         // A token failure during a pooled-depth operation still releases its local context rental.
-        byte[] invalid = Encoding.UTF8.GetBytes(new string('[', 65) + "123456" + new string(']', 65));
+        byte[] invalid = Encoding.UTF8.GetBytes("{\"Other\":" + new string('[', 64) + "123456" + new string(']', 64) + "}");
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(invalid, new EmptyModel(), null, new JsonReadLimits(maxDepth: 65, maxTokenBytes: 5, maxCollectionElements: 1)));
         JsonPopulator.Populate(bytes, new EmptyModel(), null, limits);
     }
 
     [Fact]
-    public void DestinationGuards_BoundHandlersThatLeaveNestedTokensUnconsumed()
+    public void DestinationGuards_RejectWrongTypesAndConsumeEmptyModelsAsOneValue()
     {
         var limits = new JsonReadLimits(maxCollectionElements: 1);
         byte[] array = "[{\"x\":0}]"u8.ToArray();
@@ -208,11 +210,11 @@ public sealed class JsonReadLimitsTests
             var fast = new FastList<int>(1);
             Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(sequence, list, null, limits));
             Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(sequence, fast, null, limits));
-            Assert.Single(list); Assert.Single(fast);
+            Assert.Empty(list); Assert.Single(fast);
             Assert.Equal(1, list.Capacity); Assert.Equal(1, fast.Capacity);
             CountedEmpty.Created = 0;
             var objects = new List<CountedEmpty>(1);
-            Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate(sequence, objects, null, limits));
+            JsonPopulator.Populate(sequence, objects, null, limits);
             Assert.Equal(1, CountedEmpty.Created);
             Assert.Single(objects);
             Assert.Equal(1, objects.Capacity);
@@ -220,7 +222,7 @@ public sealed class JsonReadLimitsTests
         var holder = new OneElementHolder();
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate("{\"List\":[{\"x\":0}]}"u8, holder, null, limits));
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate("{\"Fast\":[{\"x\":0}]}"u8, holder, null, limits));
-        Assert.Single(holder.List); Assert.Single(holder.Fast);
+        Assert.Empty(holder.List); Assert.Single(holder.Fast);
         Assert.Equal(1, holder.List.Capacity); Assert.Equal(1, holder.Fast.Capacity);
     }
 
@@ -304,9 +306,9 @@ public sealed class JsonReadLimitsTests
     {
         CheckEverySplit("{\"x\":[0,1]}"u8.ToArray(), sequence => JsonPopulator.ValidateValue(sequence, new JsonReadLimits(maxCollectionElements: 2)));
         Assert.ThrowsAny<JsonException>(() => JsonPopulator.ValidateValue("{\"x\":[0,1,2]}"u8, new JsonReadLimits(maxCollectionElements: 2)));
-        // Full-tail validation belongs to A5/A7; resource scanning deliberately stops at the first root.
+        // Resource scanning deliberately stops at the first root; A5 full-input Populate rejects the tail.
         JsonPopulator.ValidateValue("{} trailing"u8, JsonReadLimits.Default);
-        JsonPopulator.Populate("{} trailing"u8, new EmptyModel());
+        Assert.ThrowsAny<JsonException>(() => JsonPopulator.Populate("{} trailing"u8, new EmptyModel()));
     }
 
     [Fact]

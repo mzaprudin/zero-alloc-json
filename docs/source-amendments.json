@@ -3,15 +3,15 @@
   "files": {
     "src/ZeroAlloc.Json/Infrastructure/Serialization/IFixedString.cs": {
       "baseSha256": "8d602f1d12ecad181f04386f149ddab24fd7cc72fc345da15bbfcb0e74629049",
-      "sha256": "7c68846c136f5274f19b3e2f006b253f800e260be729457b495f32dc1f01331c",
-      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
-      "reference": "fixed-string-safety.md"
+      "sha256": "bebd5ebdb243c8c4aff2c97d397129c517ab5ae7960c02416e58f46fd9da7898",
+      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers. A5: strict Unicode and JSON conversion, decoded values and explicit errors.",
+      "reference": "json-correctness.md"
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/FixedStringHelpers.cs": {
       "baseSha256": "487c4409e752eca24cd7661d5aab7d7a2fb3d82c6a4e355411c37920cb9c15ce",
-      "sha256": "0a852b7b145b02e09aa5c82acdaec9273acc909489a7b013de99c86db9b3dda9",
-      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers.",
-      "reference": "fixed-string-safety.md"
+      "sha256": "a0fdfa9ee59b6c1f18911913a72487a4b477a0f99240bd3b6476cd5121f4f2a4",
+      "reason": "A1: preserve owner lifetimes and validate inline-buffer lengths; migrate direct consumers. A5: strict Unicode and JSON conversion, decoded values and explicit errors.",
+      "reference": "json-correctness.md"
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPushulator.cs": {
       "baseSha256": "bbbb8f67838ad13eb50df39ed3b1eba818fa4024f8a5ef44b3f29f558db09065",
@@ -21,15 +21,15 @@
     },
     "src/ZeroAlloc.Json/Infrastructure/Serialization/JsonPopulator.cs": {
       "baseSha256": "628938bd147a75a7707e0612ce125dbba9588762eb7cae9d81022fd5a37f3a07",
-      "sha256": "15255ab34940faccc17dc58bd40e6a7bce0806c4b06ad6708b0d2d3dda0575ad",
-      "reason": "A2: full-width enum parsing; A3: single-value resource context, finite input/token/depth/array budgets, checked buffer lengths and local pooled buffers. A4: finite interner retention and collection-owned growth policy.",
-      "reference": "retention-limits.md"
+      "sha256": "63a79bdd2b6bd1c35e1a707268c15af60535f72c7f81c139a377f6b2986b6848",
+      "reason": "A2: full-width enum parsing; A3: single-value resource context, finite input/token/depth/array budgets, checked buffer lengths and local pooled buffers. A4: finite interner retention and collection-owned growth policy. A5: strict Unicode and JSON conversion, decoded values and explicit errors. A5 follow-up: certify successful strict decodes instead of repeating Unicode validation.",
+      "reference": "json-correctness.md"
     },
     "src/ZeroAlloc.Json/SharedKernel/Shared.cs": {
       "baseSha256": "e72c55db8a16b1568ffd6d52bcfee75280a0a578936a9c45fb2b1a3c3dd5305b",
-      "sha256": "f7f1da1e90c592def77ab7621f6052b64621c8885d9f3876543fcbb4d54f3860",
-      "reason": "A3: bound standalone UTF-8/timestamp decoding and temporary character storage; propagate explicit budgets. A4: finite interner retention and collection-owned growth policy.",
-      "reference": "retention-limits.md"
+      "sha256": "c60f707d017d4b3ef0cb251181379cef45fbeac34568204f82d17322ff605dc6",
+      "reason": "A3: bound standalone UTF-8/timestamp decoding and temporary character storage; propagate explicit budgets. A4: finite interner retention and collection-owned growth policy. A5: strict Unicode and JSON conversion, decoded values and explicit errors.",
+      "reference": "json-correctness.md"
     },
     "src/ZeroAlloc.Json/SharedKernel/SymbolId.cs": {
       "baseSha256": "9cff8ec23ce6eac53f816a61311d7cc0947119df415fcf47650f1c1329cb968d",
@@ -54,6 +54,24 @@
       "sha256": "306142e34914a828e9cfd775655388a61c8b813c69cdcaf4d1c9265559d1db12",
       "reason": "A4: finite owner-controlled growth, failure-safe storage publication and ref-based reset of the previously used extent.",
       "reference": "retention-limits.md"
+    },
+    "tests/ZeroAlloc.Json.Tests/JsonPopulatorGuidTests.cs": {
+      "baseSha256": "14ed47fd12a66882ecbb23709dbd68ac72c8c9b43533c7c0c5f1096575ec3cf3",
+      "sha256": "a39d65b0ec1a66b485c531ddc5901d6bf7a025a1f945c2301ee38cf42c6a56f6",
+      "reason": "A5: replace legacy default Guid/date expectations with JsonException and preservation of the unchanged member. Positive cases and historical fingerprints remain intact.",
+      "reference": "json-correctness.md"
+    },
+    "tests/ZeroAlloc.Json.Tests/JsonPopulatorTests.cs": {
+      "baseSha256": "630da0b8efebe500f1546c16b2889338d811201347c430ba5ac7002fca693f6f",
+      "sha256": "2ce1eb52e1040005f2bae672d93eb928474b95f67a766b344921d0457e92d187",
+      "reason": "A5: replace legacy default Guid/date expectations with JsonException and preservation of the unchanged member. Positive cases and historical fingerprints remain intact.",
+      "reference": "json-correctness.md"
+    },
+    "tests/ZeroAlloc.Json.Tests/ParserContractTests.cs": {
+      "baseSha256": "8c89cb7fd06fbdfaa2e283877cc855c5059a7067ae6f8a058914b9c1f39b71ba",
+      "sha256": "fa61d0a6b9bff09094239ff58a09d7ca9eef5b01ff0b30507550ef98003ec979",
+      "reason": "A5: replace legacy invalid quoted-number zero expectation with JsonException; retain positive cases and original fingerprints.",
+      "reference": "json-correctness.md"
     }
   }
 }
